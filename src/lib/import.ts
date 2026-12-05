@@ -1,19 +1,32 @@
-// Turns pasted, dropped or chosen files into pictures for the page: one per image, one per PDF page.
-import type { Mark } from "@/lib/marks";
+// Turns pasted, dropped or chosen files into pictures: one per image, one per PDF page.
+import type { Box } from "@/lib/geometry";
+import type { Mark, Pt } from "@/lib/marks";
 
 export type Picture = { href: string; w: number; h: number };
+type Area = { x0: number; y0: number; x1: number; y1: number };
 
-// Stacks pictures top to bottom in the middle of the visible area, each half its width, like pages laid on the desk.
-export function placePictures(pictures: Picture[], area: { x0: number; y0: number; x1: number; y1: number }): Mark[] {
-  const w = (area.x1 - area.x0) / 2;
-  const x = (area.x0 + area.x1) / 2 - w / 2;
-  let y = area.y0 + (area.y1 - area.y0) / 10;
+// Lays pictures top to bottom at one width, from (x, y), with a gap of a twentieth of the width.
+export function stack(pictures: Picture[], x: number, y: number, w: number): Box[] {
   return pictures.map((p) => {
     const h = (w * p.h) / p.w;
-    const mark: Mark = { id: crypto.randomUUID(), by: "you", kind: "image", pts: [{ x, y }, { x: x + w, y: y + h }], href: p.href, s: 1 };
+    const box = { x0: x, y0: y, x1: x + w, y1: y + h };
     y += h + w / 20;
-    return mark;
+    return box;
   });
+}
+
+// Pictures dropped on the canvas: 40% of the visible width, centred on the drop point, the first one's
+// top at it, the rest (a PDF's pages) stacked below.
+export function placePictures(pictures: Picture[], at: Pt, area: Area): Mark[] {
+  const w = 0.4 * (area.x1 - area.x0);
+  return stack(pictures, at.x - w / 2, at.y, w).map((b, i) => ({
+    id: crypto.randomUUID(),
+    by: "you",
+    kind: "image",
+    pts: [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }],
+    href: pictures[i].href,
+    s: 1,
+  }));
 }
 
 const MAX_SIDE = 1600; // px: text in a page stays readable, and the page stays light enough to snapshot
@@ -67,18 +80,19 @@ async function pdfPictures(file: File) {
   }
 }
 
-// notes: one plain sentence per file that was skipped or cut short, to show the student.
-export async function filesToPictures(files: File[]) {
-  const pictures: Picture[] = [];
+// files: what could be read, one entry per file. notes: one plain sentence per file that was skipped or
+// cut short, to show the student.
+export async function readFiles(files: File[]) {
+  const read: { name: string; pdf: boolean; pictures: Picture[] }[] = [];
   const notes: string[] = [];
   for (const file of files) {
     try {
       if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
         const { pages, total } = await pdfPictures(file);
-        pictures.push(...pages);
+        if (pages.length) read.push({ name: file.name, pdf: true, pictures: pages });
         if (total > pages.length) notes.push(`Added the first ${pages.length} of ${total} pages of ${file.name}.`);
       } else if (file.type.startsWith("image/")) {
-        pictures.push(await imagePicture(file));
+        read.push({ name: file.name, pdf: false, pictures: [await imagePicture(file)] });
       } else {
         notes.push(`${file.name} isn't an image or a PDF, so it wasn't added.`);
       }
@@ -86,5 +100,5 @@ export async function filesToPictures(files: File[]) {
       notes.push(`Couldn't open ${file.name}. It may be damaged or password-protected.`);
     }
   }
-  return { pictures, notes };
+  return { files: read, notes };
 }

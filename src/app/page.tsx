@@ -1,14 +1,16 @@
 "use client";
 
-import { ArrowUp, AudioLines, FileUp, Loader2, Mic, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUp, AudioLines, Files, Loader2, Mic, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle } from "@/components/board";
 import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
+import { FileWindow } from "@/components/file-window";
+import { FILE_DRAG, FilesColumn } from "@/components/files-column";
 import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
-import { filesToPictures, placePictures } from "@/lib/import";
+import { placePictures, readFiles } from "@/lib/import";
 import type { Mark, Pt, Tool } from "@/lib/marks";
-import { newPage, type Page, undo as undoPage, withMarks } from "@/lib/pages";
+import { newFile, newPage, type Page, undo as undoPage, undoFile, withFileMarks, withFiles, withMarks } from "@/lib/pages";
 import { recentTurns } from "@/lib/tutor-body";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
 import type { TutorReply } from "./api/tutor/route";
@@ -41,6 +43,21 @@ export default function Home() {
     setPages(pagesRef.current);
   };
   const [tool, setTool] = useState<Tool>("pen");
+  // The Files column, and the file open in its window (on the current page). While a file is open, its
+  // window has the keyboard's undo and the lasso is off.
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [openFileId, setOpenFileId] = useState<string | null>(null);
+  const openFile = page.files.find((f) => f.id === openFileId);
+  const openRef = useRef<string | null>(null);
+  useEffect(() => {
+    openRef.current = openFile?.id ?? null;
+  });
+  const closeFile = useCallback(() => setOpenFileId(null), []);
+  const openFileWindow = (id: string) => {
+    setOpenFileId(id);
+    setLasso(null);
+    if (tool === "lasso") setTool("pen");
+  };
   // Holding Space lassos: the tool before it comes back on release.
   const beforeSpace = useRef<Tool | null>(null);
   const toolRef = useRef(tool);
@@ -50,7 +67,7 @@ export default function Home() {
   useEffect(() => {
     const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest("input, textarea, [contenteditable]");
     const down = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || typing(e)) return;
+      if (e.code !== "Space" || typing(e) || openRef.current) return;
       e.preventDefault(); // no page scroll, and no "click" on a focused button
       if (e.repeat || beforeSpace.current) return;
       beforeSpace.current = toolRef.current;
@@ -77,7 +94,6 @@ export default function Home() {
   // pinned: the reply is also shown in a note beside the writing, so the bottom caption is for screen readers only.
   const [caption, setCaption] = useState<{ who: "you" | "tutor"; text: string; pinned?: boolean } | null>(null);
   const [importing, setImporting] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
   const [spend, setSpend] = useState<Spend | null>(null);
@@ -96,25 +112,39 @@ export default function Home() {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
       if ((e.target as HTMLElement).closest("input, textarea")) return; // text boxes undo their own typing
       e.preventDefault();
-      undo();
+      const file = openRef.current;
+      if (file) updatePage(currentId, (p) => undoFile(p, file));
+      else undo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- undo only reads refs
 
-  async function addFiles(files: File[]) {
+  // Adds files to the page's list. Dropped from the computer onto the page (at), they are placed there too.
+  async function addFiles(files: File[], at?: Pt) {
     if (!files.length) return;
     setError("");
     setImporting(true);
     const id = currentId;
+    const area = board.current!.visible();
     try {
-      const area = board.current!.visible();
-      const { pictures, notes } = await filesToPictures(files);
-      if (pictures.length) updatePage(id, (p) => withMarks(p, [...p.marks, ...placePictures(pictures, area)]));
-      if (notes.length) setError(notes.join(" "));
+      const read = await readFiles(files);
+      const items = read.files.map((f) => newFile(f.name, f.pdf, f.pictures));
+      if (items.length) updatePage(id, (p) => withFiles(p, items));
+      if (items.length && at) {
+        const placed = placePictures(items.flatMap((f) => f.pictures), at, area);
+        updatePage(id, (p) => withMarks(p, [...p.marks, ...placed]));
+      }
+      if (read.notes.length) setError(read.notes.join(" "));
     } finally {
       setImporting(false);
     }
+  }
+  // A file dragged from the column onto the page: its clean pictures, without the file window's marks.
+  function placeFile(fileId: string, at: Pt) {
+    const file = current().files.find((f) => f.id === fileId);
+    if (!file) return;
+    commit([...current().marks, ...placePictures(file.pictures, at, board.current!.visible())]);
   }
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -254,10 +284,16 @@ export default function Home() {
   return (
     <main
       className="fixed inset-0 overflow-hidden bg-paper"
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
       onDrop={(e) => {
         e.preventDefault();
-        void addFiles([...e.dataTransfer.files]);
+        const at = board.current!.toWorld(e.clientX, e.clientY);
+        const fileId = e.dataTransfer.getData(FILE_DRAG);
+        if (fileId) placeFile(fileId, at);
+        else void addFiles([...e.dataTransfer.files], at);
       }}
     >
       <Board
@@ -284,25 +320,38 @@ export default function Home() {
         <ContextRing count={count} spend={spend} />
         <div className="neu rounded-full p-1 text-graphite">
           <ToolButton
-            label="Add images or PDFs. You can also paste or drop them on the page"
-            onClick={() => fileInput.current!.click()}
-            disabled={importing}
+            label={`${filesOpen ? "Close" : "Open"} files (${page.files.length})`}
+            active={filesOpen}
+            badge={page.files.length}
+            onClick={() => setFilesOpen((o) => !o)}
           >
-            <FileUp />
+            <Files />
           </ToolButton>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/*,application/pdf,.pdf"
-            multiple
-            hidden
-            onChange={(e) => {
-              void addFiles([...(e.target.files ?? [])]);
-              e.target.value = ""; // so choosing the same file again still fires
-            }}
-          />
         </div>
       </div>
+
+      {openFile && (
+        <FileWindow
+          key={openFile.id}
+          file={openFile}
+          tool={tool}
+          onCommit={(marks) => updatePage(currentId, (p) => withFileMarks(p, openFile.id, marks))}
+          onUndo={() => updatePage(currentId, (p) => undoFile(p, openFile.id))}
+          onClose={closeFile}
+          inset={{ left: "5.5rem", right: filesOpen ? "24.5rem" : "5.5rem" }}
+        />
+      )}
+
+      {filesOpen && (
+        <FilesColumn
+          files={page.files}
+          busy={importing}
+          onAdd={(files) => void addFiles(files)}
+          onOpen={openFileWindow}
+          onClose={() => setFilesOpen(false)}
+          openId={openFile?.id ?? null}
+        />
+      )}
 
       <ToolBar
         tool={tool}
@@ -313,9 +362,10 @@ export default function Home() {
         canUndo={page.past.length > 0}
         onClear={() => commit([])}
         canClear={page.marks.length > 0}
+        off={openFile ? ["lasso"] : []}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <p aria-live="polite" className="flex items-center gap-2 text-sm font-bold text-graphite-soft empty:hidden">
           {phase !== "idle" && <span className="size-2 rounded-full bg-primary" />}
           {STATUS[phase] || (importing ? "Adding files" : "")}

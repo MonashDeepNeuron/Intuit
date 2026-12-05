@@ -22,6 +22,7 @@ export function ToolBar({
   canUndo,
   onClear,
   canClear,
+  off = [],
 }: {
   tool: Tool;
   onTool: (t: Tool) => void;
@@ -31,6 +32,7 @@ export function ToolBar({
   canUndo: boolean;
   onClear: () => void;
   canClear: boolean;
+  off?: Tool[]; // tools that don't work here right now, such as Lasso in the file window
 }) {
   return (
     <nav
@@ -38,7 +40,7 @@ export function ToolBar({
       className="neu absolute left-4 top-1/2 flex max-h-[calc(100dvh-10rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-3xl p-1.5 text-graphite"
     >
       {TOOLS.map((t) => (
-        <ToolButton key={t.tool} label={t.label} active={tool === t.tool} onClick={() => onTool(t.tool)}>
+        <ToolButton key={t.tool} label={t.label} active={tool === t.tool} disabled={off.includes(t.tool)} onClick={() => onTool(t.tool)}>
           {t.icon}
         </ToolButton>
       ))}
@@ -63,8 +65,10 @@ export function ToolButton({
   disabled,
   onClick,
   children,
+  badge,
 }: {
   label: string;
+  badge?: number; // a count shown on the corner, hidden at 0
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -78,11 +82,16 @@ export function ToolButton({
       aria-label={label}
       aria-pressed={active}
       title={label}
-      className={`grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl transition-colors duration-150 ease-out [&_svg]:size-5 ${
+      className={`relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl transition-colors duration-150 ease-out [&_svg]:size-5 ${
         active ? "neu-in text-primary" : "hover:text-primary"
       } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent`}
     >
       {children}
+      {!!badge && (
+        <span aria-hidden className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-xs font-bold text-on-primary tabular-nums">
+          {badge}
+        </span>
+      )}
     </button>
   );
 }
