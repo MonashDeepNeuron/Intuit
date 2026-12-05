@@ -1,7 +1,7 @@
 // Run: node --test src/lib/erase.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Mark } from "../components/board.tsx";
+import type { Mark } from "./marks.ts";
 import { erasedBy } from "./erase.ts";
 
 const ink: Mark = { id: "ink", by: "you", kind: "ink", pts: [{ x: 10, y: 10 }, { x: 50, y: 10 }], s: 1 };

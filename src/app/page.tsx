@@ -2,11 +2,12 @@
 
 import { ArrowUp, AudioLines, FileUp, Loader2, Mic, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Board, type BoardHandle, type Mark, type Pt, type Tool } from "@/components/board";
+import { Board, type BoardHandle } from "@/components/board";
 import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
 import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
 import { filesToPictures, placePictures } from "@/lib/import";
+import type { Mark, Pt, Tool } from "@/lib/marks";
 import { newPage, type Page, undo as undoPage, withMarks } from "@/lib/pages";
 import { recentTurns } from "@/lib/tutor-body";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";

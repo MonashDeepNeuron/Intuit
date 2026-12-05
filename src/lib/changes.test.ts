@@ -1,7 +1,7 @@
 // Run: node --test src/lib/changes.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Mark } from "../components/board.tsx";
+import type { Mark } from "./marks.ts";
 import { changeForModel, diffStrokes, studentMarks } from "./changes.ts";
 
 const ink = (id: string, x: number): Mark => ({ id, by: "you", kind: "ink", pts: [{ x, y: 0 }], s: 1 });

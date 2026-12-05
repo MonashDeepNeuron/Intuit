@@ -1,7 +1,7 @@
 // Run: node --test src/lib/pages.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Mark } from "../components/board.tsx";
+import type { Mark } from "./marks.ts";
 import { UNDO_LIMIT, newPage, undo, withMarks } from "./pages.ts";
 
 const ink = (id: string): Mark => ({ id, by: "you", kind: "ink", pts: [{ x: 0, y: 0 }], s: 1 });

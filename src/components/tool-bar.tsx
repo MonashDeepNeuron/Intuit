@@ -1,7 +1,7 @@
 "use client";
 
 import { Eraser, Eye, Hand, Highlighter, LassoSelect, MousePointer2, PenLine, Trash2, Type, Undo2 } from "lucide-react";
-import type { Tool } from "./board";
+import type { Tool } from "@/lib/marks";
 
 const TOOLS: { tool: Tool; label: string; icon: React.ReactNode }[] = [
   { tool: "select", label: "Select pictures", icon: <MousePointer2 /> },

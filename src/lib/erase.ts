@@ -1,6 +1,6 @@
 // What the eraser touches. It rubs out writing, highlights, text and tutor marks, a whole item at a
 // time, and never pictures: those are deleted with the Select tool or Clear page.
-import type { Mark, Pt } from "@/components/board";
+import type { Mark, Pt } from "@/lib/marks";
 
 // Font size of a text mark in world units: the student's typing is 22px on screen, the tutor's labels 24px.
 export const textSize = (m: Mark) => (m.by === "you" ? 22 : 24) * m.s;

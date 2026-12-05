@@ -1,5 +1,5 @@
 // Turns pasted, dropped or chosen files into pictures for the page: one per image, one per PDF page.
-import type { Mark } from "@/components/board";
+import type { Mark } from "@/lib/marks";
 
 export type Picture = { href: string; w: number; h: number };
 
