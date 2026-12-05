@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, AudioLines, Eraser, Eye, FileUp, Hand, Highlighter, Type, LassoSelect, Loader2, Mic, PenLine, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUp, AudioLines, Eraser, Eye, FileUp, Hand, Highlighter, Type, LassoSelect, Loader2, Mic, MousePointer2, PenLine, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle, type Mark, type Pt, type Tool } from "@/components/board";
 import { type Change, diffStrokes, studentMarks } from "@/lib/changes";
@@ -242,6 +242,9 @@ export default function Home() {
         aria-label="Tools"
         className="neu absolute left-4 top-1/2 flex max-h-[calc(100dvh-10rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-3xl p-1.5 text-graphite"
       >
+        <ToolButton label="Select" active={tool === "select"} onClick={() => setTool("select")}>
+          <MousePointer2 />
+        </ToolButton>
         <ToolButton label="Pen" active={tool === "pen"} onClick={() => setTool("pen")}>
           <PenLine />
         </ToolButton>

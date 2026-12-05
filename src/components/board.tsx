@@ -1,10 +1,11 @@
 "use client";
 
 import { getStroke } from "perfect-freehand";
-import { X } from "lucide-react";
+import { RotateCw, Trash2, X } from "lucide-react";
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { erasedBy, textSize } from "@/lib/erase";
 import { hand } from "@/lib/fonts";
+import { type Box, angleTo, centre, corners, hitImage, resizeFromCorner, turn90 } from "@/lib/geometry";
 
 export type Pt = { x: number; y: number; p?: number };
 // "note" is the tutor's spoken reply, pinned at pts[0] to the writing it is about.
@@ -16,8 +17,12 @@ export type Mark =
   // Typed text; pts[0] is its top-left.
   | { id: string; by: "you"; kind: "text"; pts: Pt[]; text: string; s: number }
   // An imported picture or PDF page; pts are its top-left and bottom-right corners.
-  | { id: string; by: "you"; kind: "image"; pts: Pt[]; href: string; s: number }
+  // rot: degrees clockwise about its centre.
+  | { id: string; by: "you"; kind: "image"; pts: Pt[]; href: string; s: number; rot?: number }
   | { id: string; by: "tutor"; kind: TutorKind; pts: Pt[]; text: string; delay: number; s: number };
+type ImageMark = Extract<Mark, { kind: "image" }>;
+const boxOf = (m: ImageMark): Box => bounds(m.pts);
+const withBox = (m: ImageMark, b: Box, rot: number): ImageMark => ({ ...m, pts: [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }], rot });
 export type Tool = "select" | "pen" | "highlighter" | "text" | "eraser" | "lasso" | "hand";
 // view: image pixels = world * k + (x, y).
 export type Snapshot = {
@@ -79,6 +84,7 @@ const bounds = (pts: Pt[]) => {
 
 async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: number) {
   clone.querySelector("[data-grid]")?.remove();
+  clone.querySelector("[data-ui]")?.remove(); // selection handles are not part of the page
   const root = getComputedStyle(document.documentElement);
   clone.setAttribute("style", THEME_VARS.map((v) => `${v}: ${root.getPropertyValue(v)}`).join("; "));
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
@@ -106,7 +112,18 @@ async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: nu
 const MarkView = memo(function MarkView({ m }: { m: Mark }) {
   if (m.kind === "image") {
     const b = bounds(m.pts);
-    return <image href={m.href} x={b.x0} y={b.y0} width={b.x1 - b.x0} height={b.y1 - b.y0} preserveAspectRatio="none" />;
+    const c = centre(b);
+    return (
+      <image
+        href={m.href}
+        x={b.x0}
+        y={b.y0}
+        width={b.x1 - b.x0}
+        height={b.y1 - b.y0}
+        preserveAspectRatio="none"
+        transform={m.rot ? `rotate(${m.rot} ${c.x} ${c.y})` : undefined}
+      />
+    );
   }
   if (m.kind === "highlight") {
     // A literal colour and opacity, so it looks the same in snapshots and in both themes.
@@ -225,9 +242,15 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
   const [liveKind, setLiveKind] = useState<"ink" | "highlight">("ink");
   // A text box being typed, at a world point. Enter places it; Escape or leaving it empty drops it.
   const [draft, setDraft] = useState<{ at: Pt; s: number } | null>(null);
+  // The picture selected with Select, and its box and rotation while a drag is changing them.
+  const [selectedId, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ box: Box; rot: number } | null>(null);
+  const selected = tool === "select" ? marks.find((m): m is ImageMark => m.id === selectedId && m.kind === "image") : undefined;
   const [liveLasso, setLiveLasso] = useState<Pt[] | null>(null);
   const g = useRef({
-    mode: null as null | "draw" | "erase" | "lasso" | "pan" | "pinch",
+    mode: null as null | "draw" | "erase" | "lasso" | "pan" | "pinch" | "move" | "resize" | "rotate",
+    // A picture being edited with Select: where the drag started and the picture as it was.
+    edit: { id: "", start: { x: 0, y: 0 } as Pt, box: { x0: 0, y0: 0, x1: 0, y1: 0 } as Box, rot: 0, corner: 0 as 0 | 1 | 2 | 3 },
     pointers: new Map<number, { x: number; y: number }>(),
     penSeen: false,
     stroke: [] as Pt[],
@@ -331,6 +354,21 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       setLiveLasso(null);
       s.mode = "pinch";
       s.pinch = pinchState();
+    } else if (tool === "select" && e.button === 0) {
+      const handle = (e.target as Element).closest("[data-handle]")?.getAttribute("data-handle");
+      const hit = handle && selected ? selected : [...marksRef.current].reverse().find((m): m is ImageMark => m.kind === "image" && hitImage(boxOf(m), m.rot ?? 0, p));
+      if (!hit) {
+        setSelected(null);
+        s.mode = "pan"; // dragging empty space moves the page
+      } else {
+        setSelected(hit.id);
+        s.edit = { id: hit.id, start: p, box: boxOf(hit), rot: hit.rot ?? 0, corner: 0 };
+        if (handle === "rotate") s.mode = "rotate";
+        else if (handle) {
+          s.mode = "resize";
+          s.edit.corner = Number(handle) as 0 | 1 | 2 | 3;
+        } else s.mode = "move";
+      }
     } else if (tool === "hand" || tool === "select" || e.button === 1 || (e.pointerType === "touch" && s.penSeen)) {
       s.mode = "pan";
     } else if (tool === "eraser" || e.button === 5) {
@@ -367,6 +405,15 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       (s.mode === "draw" ? setLive : setLiveLasso)([...s.stroke]);
     } else if (s.mode === "erase") {
       eraseAt(toWorld(e.clientX, e.clientY));
+    } else if (s.mode === "move" || s.mode === "resize" || s.mode === "rotate") {
+      const p = toWorld(e.clientX, e.clientY);
+      const { box, rot, start, corner } = s.edit;
+      if (s.mode === "move") {
+        const dx = p.x - start.x;
+        const dy = p.y - start.y;
+        setEditing({ box: { x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy }, rot });
+      } else if (s.mode === "resize") setEditing({ box: resizeFromCorner(box, rot, corner, p), rot });
+      else setEditing({ box, rot: Math.round(angleTo(centre(box), p)) });
     } else if (s.mode === "pan") {
       setView((v) => ({ ...v, x: v.x + e.clientX - prev.x, y: v.y + e.clientY - prev.y }));
     } else if (s.mode === "pinch" && s.pointers.size === 2) {
@@ -396,9 +443,33 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       const big = Math.max(b.x1 - b.x0, b.y1 - b.y0) * viewRef.current.k > 24;
       onLasso(big ? s.stroke : null);
       setLiveLasso(null);
+    } else if (s.mode === "move" || s.mode === "resize" || s.mode === "rotate") {
+      if (editing) editPicture(s.edit.id, editing.box, editing.rot); // one undo step per drag
+      setEditing(null);
     }
     if (s.pointers.size === 0) s.mode = null;
   };
+
+  const editPicture = (id: string, box: Box, rot: number) =>
+    onCommit(marksRef.current.map((m) => (m.id === id && m.kind === "image" ? withBox(m, box, rot) : m)));
+  const deletePicture = (id: string) => {
+    onCommit(marksRef.current.filter((m) => m.id !== id));
+    setSelected(null);
+  };
+
+  // Delete or Backspace removes the selected picture; Escape lets go of it.
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        deletePicture(selected.id);
+      } else if (e.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }); // re-subscribes each render, so it always sees the current selection
 
   const zoomBy = (f: number) => setView((v) => zoomAt(v, clampK(v.k * f), size.w / 2, size.h / 2));
 
@@ -424,6 +495,21 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
   }
 
   const lassoLoop = liveLasso ?? lasso;
+
+  // The selection frame in screen pixels: corners, the rotate knob above the top edge, and the lowest
+  // point, under which the turn and delete buttons sit.
+  let frame: { pts: Pt[]; topMid: Pt; knob: Pt; below: Pt } | null = null;
+  if (selected) {
+    const box = editing?.box ?? boxOf(selected);
+    const rot = editing?.rot ?? selected.rot ?? 0;
+    const pts = corners(box, rot).map((p) => ({ x: p.x * view.k + view.x, y: p.y * view.k + view.y }));
+    const topMid = { x: avg(pts[0].x, pts[1].x), y: avg(pts[0].y, pts[1].y) };
+    const up = { x: Math.sin((rot * Math.PI) / 180), y: -Math.cos((rot * Math.PI) / 180) };
+    const knob = { x: topMid.x + up.x * 32, y: topMid.y + up.y * 32 };
+    const xs = pts.map((p) => p.x);
+    // Below everything, the knob included: turned upside down, the knob points down.
+    frame = { pts, topMid, knob, below: { x: avg(Math.min(...xs), Math.max(...xs)), y: Math.max(knob.y + 8, ...pts.map((p) => p.y)) } };
+  }
 
   return (
     <>
@@ -456,7 +542,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
         <g data-world transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           {/* Pictures at the back, then highlights, then writing, so a highlight never covers the ink. */}
           {[0, 1, 2].map((layer) =>
-            marks.filter((m) => LAYER[m.kind] === layer).map((m) => <MarkView key={m.id} m={m} />),
+            marks
+              .filter((m) => LAYER[m.kind] === layer)
+              .map((m) => <MarkView key={m.id} m={editing && m.id === selectedId && m.kind === "image" ? withBox(m, editing.box, editing.rot) : m} />),
           )}
           {live && <MarkView m={{ id: "live", by: "you", kind: liveKind, pts: live, s: 1 / view.k }} />}
           {lassoLoop && lassoLoop.length > 1 && (
@@ -472,7 +560,56 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
             />
           )}
         </g>
+        {frame && (
+          <g data-ui>
+            <polygon points={frame.pts.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" className="stroke-primary" strokeWidth={1.5} />
+            <line x1={frame.topMid.x} y1={frame.topMid.y} x2={frame.knob.x} y2={frame.knob.y} className="stroke-primary" strokeWidth={1.5} />
+            <circle data-handle="rotate" cx={frame.knob.x} cy={frame.knob.y} r={8} className="fill-paper stroke-primary" strokeWidth={2} style={{ cursor: "grab" }}>
+              <title>Drag to rotate</title>
+            </circle>
+            {frame.pts.map((p, i) => (
+              <rect
+                key={i}
+                data-handle={i}
+                x={p.x - 6}
+                y={p.y - 6}
+                width={12}
+                height={12}
+                rx={3}
+                className="fill-paper stroke-primary"
+                strokeWidth={2}
+                style={{ cursor: i % 2 ? "nesw-resize" : "nwse-resize" }}
+              />
+            ))}
+          </g>
+        )}
       </svg>
+
+      {frame && selected && !editing && (
+        <div
+          className="neu absolute z-10 flex -translate-x-1/2 gap-1 rounded-full p-1 text-graphite"
+          style={{ left: frame.below.x, top: frame.below.y + 16 }}
+        >
+          <button
+            type="button"
+            onClick={() => editPicture(selected.id, boxOf(selected), turn90(selected.rot ?? 0))}
+            aria-label="Turn the picture 90 degrees"
+            title="Turn 90°"
+            className="grid size-11 cursor-pointer place-items-center rounded-full transition-colors duration-150 hover:text-primary [&_svg]:size-5"
+          >
+            <RotateCw />
+          </button>
+          <button
+            type="button"
+            onClick={() => deletePicture(selected.id)}
+            aria-label="Delete the picture"
+            title="Delete (Delete key)"
+            className="grid size-11 cursor-pointer place-items-center rounded-full transition-colors duration-150 hover:text-alert [&_svg]:size-5"
+          >
+            <Trash2 />
+          </button>
+        </div>
+      )}
 
       {marks.map((m) => {
         if (m.kind !== "note") return null;
