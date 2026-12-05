@@ -319,7 +319,11 @@ export default function Home() {
       />
 
 
-      <div className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] flex flex-col items-center gap-4">
+      {/* The ring and the Files button sit just left of the Files panel while it is open. */}
+      <div
+        className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-4"
+        style={filesOpen ? { right: `calc(${PANEL_W} + 1rem)` } : undefined}
+      >
         <ContextRing count={count} spend={spend} />
         <div className="neu rounded-full p-1 text-graphite">
           <ToolButton
@@ -363,7 +367,7 @@ export default function Home() {
       {/* The conversation box centres in the space left of the Files panel while it is open. */}
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
-        style={filesOpen ? { paddingRight: `calc(${PANEL_W} + 7rem)`, paddingLeft: "6rem" } : undefined}
+        style={filesOpen ? { paddingRight: `calc(${PANEL_W} + 1rem)`, paddingLeft: "6rem" } : undefined}
       >
         <p aria-live="polite" className="flex items-center gap-2 text-sm font-bold text-graphite-soft empty:hidden">
           {phase !== "idle" && <span className="size-2 rounded-full bg-primary" />}

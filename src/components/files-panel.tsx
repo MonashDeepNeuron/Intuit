@@ -50,7 +50,8 @@ export function FilesPanel({
   return (
     <aside
       aria-label="Files"
-      className="neu absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-22 top-[max(1rem,env(safe-area-inset-top))] z-20 flex flex-col gap-3 rounded-3xl p-3 text-graphite"
+      // Attached to the right edge of the screen, full height: raised only along its open left side.
+      className="neu absolute inset-y-0 right-0 z-20 flex flex-col gap-3 rounded-none border-y-0 border-r-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] text-graphite"
       style={{ width: PANEL_W }}
       // Files from the computer dropped anywhere on the panel go into the list, not onto the page beneath.
       // Every drop is accepted, so the browser never opens a dropped file in place of the app.
