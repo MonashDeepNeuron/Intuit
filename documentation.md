@@ -28,6 +28,46 @@ working but not extended.
 
 ## History
 
+### 2026-12-05: stage 2, files
+
+**Design and plan**
+- Short design: `docs/superpowers/specs/2026-12-05-stage-2-files-design.md`.
+- Plan: `docs/superpowers/plans/2026-12-05-stage-2-files.md`.
+
+**Built on branch `glass-ui`** (not merged or pushed yet):
+
+| Feature | Behaviour |
+|---|---|
+| Files button | Under the ring, with a badge counting this page's files. Opens and closes the Files column |
+| Files column | Down the right edge, with a close icon at its top left. "Add images or PDFs", Ctrl/⌘+V, and files dropped on the column add to the list only. PDFs keep their first 30 pages, with a notice if cut. Rows show a thumbnail, the name, a page count and "marked". No removing |
+| File window | Tap a file to open it over the canvas, with PDF pages stacked. Pen, Highlighter, Text and Eraser write on it; Select and Hand pan; Lasso is off, and holding Space does nothing. It has its own zoom, pan and undo (arrow, or Ctrl/⌘+Z while open). × or Escape closes, and the marks are kept. Writing stays dark grey in both themes, because pages are white. The tutor never sees it |
+| Drop to place | Drag a row onto the canvas, or drop a file from the computer (which also adds it to the list). It lands centred on the drop point, its top at the pointer, 40% of the screen width at the current zoom, with PDF pages stacked. It is the clean original, without file-window marks |
+
+**Also fixed** (stage 1 deferred issues 1, 2, 3, 4 and 6): a fast picture drag keeps its last move, a
+click without a drag adds no undo step, switching tools lets go of the picture, a highlight being drawn
+is already under the ink, and Backspace on a focused button no longer deletes the picture.
+
+**Checks done**
+- 44 unit tests pass. Typegen, type check, lint and build are clean.
+- Walkthrough in headless Chrome in both themes: paste, add, the 30-page notice, open, write, undo, Space,
+  Escape, reopen, drag a row onto the canvas, and drops on the column and on the canvas. Stage 1 tools
+  were checked again. One real tutor question about a circled part worked.
+
+**Review**
+- A fresh reviewer read the stage 2 changes and found one important issue and three minor ones. All are
+  fixed and checked in the browser:
+  - A file dropped on the open window made the browser open it, losing the page. Now it goes into the list.
+  - Delete or Backspace could delete a hidden canvas picture while a file was open.
+  - Releasing Space could bring Lasso back inside the window.
+  - The left bar's Undo and Clear acted on the hidden canvas. Now Undo follows Ctrl/⌘+Z (the window while
+    one is open), and Clear is off while a file is open.
+
+**Deferred small issues**
+1. (From stage 1, issue 5) Past 40k the ring stays at 100%, and its parts count the 200-turn history, not
+   the fitted one.
+2. Files can't be removed from the list (as the spec says). A long list just scrolls.
+3. The file window always opens at the top, fitted to its width; it doesn't remember its zoom between opens.
+
 ### 2026-12-05: fresh start, new look, stage 1
 
 **Setup**
@@ -59,7 +99,7 @@ The "What do you want to learn?" greeting was removed.
 | Undo | Button or Ctrl/⌘+Z (text boxes keep their own undo). Up to 50 steps |
 | Hold Space | Lasso while held; releasing brings back the previous tool. Ignored while typing |
 | Context ring (top right) | How full the next question is, out of 40,000 tokens; coral over 80%. Tap for the parts (instructions, conversation, page picture, close-up, changes), changes since the tutor last looked, and spend. Recounts 1.5 s after the page settles, after each reply, and when a part is circled. Shows "–" when counting fails |
-| Files button | Round button under the ring. For now it still adds straight onto the canvas (stage 2 changes this) |
+| Files button | Round button under the ring. Stage 2 turned it into the Files column |
 | Conversation | The tutor gets the page's whole conversation: the newest 200 turns, with the oldest exchanges dropped to fit 40,000 tokens. If counting fails, the question still goes, trimmed by a rough estimate |
 
 **Checks done**
@@ -89,10 +129,16 @@ The "What do you want to learn?" greeting was removed.
 | Path | What it does |
 |---|---|
 | `src/app/page.tsx` | The screen. Holds pages (`Record<string, Page>`, current id `"main"`), tool, voice, asking, context counting, files, and the Space-lasso key |
-| `src/components/board.tsx` | The canvas: rendering marks in layers (pictures, highlights, writing), pointer gestures, zoom and pan, text box, picture selection frame, snapshots (`rasterize`), notes |
+| `src/components/board.tsx` | The canvas: picture selection frame, lasso, tutor notes, snapshots (`rasterize`), the grid and the zoom button. `BoardHandle.toWorld` turns a drop point into page space |
+| `src/components/use-canvas.tsx` | Gestures shared by the canvas and the file window: wheel and pinch zoom, panning, drawing, highlighting, erasing, the text box. The canvas adds picture editing and the lasso through `claim` |
+| `src/components/marks.tsx` | Drawing marks as SVG (`MarkView`, `MarkLayers`) and the text box (`TextDraft`) |
+| `src/components/files-column.tsx` | The Files column. Rows drag with the `application/x-intuit-file` type |
+| `src/components/file-window.tsx` | The file window: pages stacked 1000 units wide, its marks, its own undo |
 | `src/components/tool-bar.tsx` | Left tool bar and `ToolButton` |
 | `src/components/context-ring.tsx` | Ring and its panel |
-| `src/lib/pages.ts` | `Page` = marks, undo stack (`past`), conversation (`turns`), `seen` strokes. `withMarks`, `undo` |
+| `src/lib/pages.ts` | `Page` = marks, undo stack (`past`), conversation (`turns`), `seen` strokes, `files`. `withMarks`, `undo`; `FileItem` with its own marks and undo: `newFile`, `withFiles`, `withFileMarks`, `undoFile` |
+| `src/lib/marks.ts` | Mark, point and tool types, `bounds` |
+| `src/lib/view.ts` | Zoom maths: `zoomAt`, `clampK`, `zoomLabel` |
 | `src/lib/geometry.ts` | Rotated picture maths: `corners`, `hitImage`, `resizeFromCorner`, `angleTo`, `turn90` |
 | `src/lib/erase.ts` | What the eraser hits (`erasedBy`), text box size (`textSize`) |
 | `src/lib/changes.ts`, `change-store.ts`, `api/changes` | Strokes added or erased since the tutor last looked, posted to the server for free when the page settles |
@@ -101,7 +147,7 @@ The "What do you want to learn?" greeting was removed.
 | `src/lib/context.ts` | `CONTEXT_LIMIT = 40_000`, `fitTurns` (binary search, with an estimate fallback) |
 | `src/app/api/tutor/route.ts` | Fits the conversation, calls Claude with structured output, tracks spend |
 | `src/app/api/context/route.ts` | Free token counts per part, by counting the request with and without each part |
-| `src/lib/import.ts` | Images and PDFs (first 30 pages) into pictures; `placePictures` stacks them at half the screen width |
+| `src/lib/import.ts` | Images and PDFs (first 30 pages) into pictures per file (`readFiles`); `stack` lays pages top to bottom; `placePictures` puts them at a drop point, 40% of the screen width |
 | `src/lib/teaching.ts` | The tutor's teaching instructions (system prompt) |
 | `src/lib/voice.ts` | Speech recognition and speaking |
 | `src/app/globals.css` | Neumorphism theme: colour variables for light and dark, `neu`, `neu-in`, `neu-sm` |

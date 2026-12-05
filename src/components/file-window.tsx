@@ -21,6 +21,7 @@ export function FileWindow({
   onCommit,
   onUndo,
   onClose,
+  onAdd,
   inset,
 }: {
   file: FileItem;
@@ -28,6 +29,7 @@ export function FileWindow({
   onCommit: (marks: Mark[]) => void;
   onUndo: () => void;
   onClose: () => void;
+  onAdd: (files: File[]) => void; // files dropped on the window go into the list, like the column
   inset: { left: string; right: string };
 }) {
   const canvas = useCanvas({ tool, marks: file.marks, onCommit });
@@ -59,9 +61,18 @@ export function FileWindow({
       aria-label={file.name}
       className="neu absolute bottom-28 top-[max(1rem,env(safe-area-inset-top))] z-10 flex flex-col overflow-hidden rounded-3xl text-graphite"
       style={inset}
-      // Nothing is dropped through the window onto the page behind it.
-      onDragOver={(e) => e.stopPropagation()}
-      onDrop={(e) => e.stopPropagation()}
+      // Nothing is dropped through the window onto the page behind it. Files from the computer go into the
+      // list; every drop is accepted, so the browser never opens a dropped file in place of the app.
+      onDragOver={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        e.dataTransfer.dropEffect = e.dataTransfer.types.includes("Files") ? "copy" : "none";
+      }}
+      onDrop={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        onAdd([...e.dataTransfer.files]);
+      }}
     >
       <header className="flex items-center gap-1 border-b border-graphite/10 p-1.5">
         <h2 className="min-w-0 flex-1 truncate px-3 font-bold">{file.name}</h2>

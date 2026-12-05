@@ -120,9 +120,10 @@ type Props = {
   lasso: Pt[] | null;
   onLasso: (pts: Pt[] | null) => void;
   popover?: React.ReactNode;
+  paused?: boolean; // a file window is open over the page: no picture selection or its keys
 };
 
-export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool, onCommit, lasso, onLasso, popover }, ref) {
+export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool, onCommit, lasso, onLasso, popover, paused }, ref) {
   // The picture selected with Select, and its box and rotation while a drag is changing them.
   const [selectedId, setSelected] = useState<string | null>(null);
   const [selectTool, setSelectTool] = useState(tool);
@@ -132,7 +133,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
   }
   const [editing, setEditing] = useState<{ box: Box; rot: number } | null>(null);
   const editRef = useRef<{ box: Box; rot: number } | null>(null); // the latest edit, for the pointer-up that commits it
-  const selected = tool === "select" ? marks.find((m): m is ImageMark => m.id === selectedId && m.kind === "image") : undefined;
+  const selected = tool === "select" && !paused ? marks.find((m): m is ImageMark => m.id === selectedId && m.kind === "image") : undefined;
   const [liveLasso, setLiveLasso] = useState<Pt[] | null>(null);
   const marksRef = useRef(marks);
   useEffect(() => {
@@ -165,7 +166,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       const from = { x: e.clientX, y: e.clientY };
       let dragging = false;
       return {
-        move(q, ev) {
+        move(pts, ev) {
+          const q = pts.at(-1)!;
           if (!dragging && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_SLOP) return;
           dragging = true;
           if (handle === "rotate") edit({ box, rot: Math.round(angleTo(centre(box), q)) });
@@ -188,8 +190,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       const stroke = [p];
       setLiveLasso(stroke);
       return {
-        move(q) {
-          stroke.push(q);
+        move(pts) {
+          stroke.push(...pts);
           setLiveLasso([...stroke]);
         },
         up() {

@@ -8,8 +8,9 @@ import type { Mark, Pt, Tool } from "@/lib/marks";
 import { type View, clampK, zoomAt } from "@/lib/view";
 import { TextDraft } from "./marks";
 
-// A drag the owner of the canvas has taken over. cancel: a second finger arrived and it became a pinch.
-export type Claimed = { move: (p: Pt, e: React.PointerEvent) => void; up: () => void; cancel?: () => void };
+// A drag the owner of the canvas has taken over. move gets every point sampled since the last move (in
+// world space, newest last). cancel: a second finger arrived and it became a pinch.
+export type Claimed = { move: (pts: Pt[], e: React.PointerEvent) => void; up: () => void; cancel?: () => void };
 // panning: what the pointer would do if not claimed is pan (Hand, middle button, a finger after a pen).
 export type Claim = (e: React.PointerEvent, p: Pt, panning: boolean) => Claimed | "pan" | null;
 
@@ -139,12 +140,13 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
     if (!prev) return;
     s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
+    const sampled = () =>
+      (e.nativeEvent.getCoalescedEvents?.().length ? e.nativeEvent.getCoalescedEvents() : [e.nativeEvent]).map((ev) => ({ ...toWorld(ev.clientX, ev.clientY), p: e.pointerType === "pen" ? ev.pressure : 0.5 }));
     if (s.mode === "draw") {
-      const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
-      for (const ev of events) s.stroke.push({ ...toWorld(ev.clientX, ev.clientY), p: e.pointerType === "pen" ? ev.pressure : 0.5 });
+      s.stroke.push(...sampled());
       setLive({ pts: [...s.stroke], kind: s.kind });
     } else if (s.mode === "claimed") {
-      s.claimed!.move(toWorld(e.clientX, e.clientY), e);
+      s.claimed!.move(sampled(), e);
     } else if (s.mode === "erase") {
       eraseAt(toWorld(e.clientX, e.clientY));
     } else if (s.mode === "pan") {

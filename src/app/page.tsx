@@ -76,7 +76,7 @@ export default function Home() {
     const up = (e: KeyboardEvent) => {
       if (e.code !== "Space" || !beforeSpace.current) return;
       e.preventDefault();
-      setTool(beforeSpace.current);
+      setTool(openRef.current && beforeSpace.current === "lasso" ? "pen" : beforeSpace.current); // no lasso in a file window
       beforeSpace.current = null;
     };
     // Switching windows mid-hold would otherwise leave the lasso on.
@@ -106,15 +106,17 @@ export default function Home() {
 
   const [started, setStarted] = useState(false);
   const commit = (next: Mark[]) => updatePage(currentId, (p) => withMarks(p, next));
-  const undo = () => updatePage(currentId, undoPage);
+  // Undo (button or keys) acts on the open file window, otherwise on the page.
+  const undo = () => {
+    const file = openRef.current;
+    updatePage(currentId, (p) => (file ? undoFile(p, file) : undoPage(p)));
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
       if ((e.target as HTMLElement).closest("input, textarea")) return; // text boxes undo their own typing
       e.preventDefault();
-      const file = openRef.current;
-      if (file) updatePage(currentId, (p) => undoFile(p, file));
-      else undo();
+      undo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -303,6 +305,7 @@ export default function Home() {
         onCommit={commit}
         lasso={lasso}
         onLasso={setLasso}
+        paused={!!openFile}
         popover={
           <LassoAsk
             busy={phase === "thinking"}
@@ -336,8 +339,9 @@ export default function Home() {
           file={openFile}
           tool={tool}
           onCommit={(marks) => updatePage(currentId, (p) => withFileMarks(p, openFile.id, marks))}
-          onUndo={() => updatePage(currentId, (p) => undoFile(p, openFile.id))}
+          onUndo={undo}
           onClose={closeFile}
+          onAdd={(files) => void addFiles(files)}
           inset={{ left: "5.5rem", right: filesOpen ? "24.5rem" : "5.5rem" }}
         />
       )}
@@ -359,9 +363,9 @@ export default function Home() {
         onCheck={() => void ask("")}
         checking={phase === "thinking"}
         onUndo={undo}
-        canUndo={page.past.length > 0}
+        canUndo={openFile ? openFile.past.length > 0 : page.past.length > 0}
         onClear={() => commit([])}
-        canClear={page.marks.length > 0}
+        canClear={!openFile && page.marks.length > 0}
         off={openFile ? ["lasso"] : []}
       />
 
