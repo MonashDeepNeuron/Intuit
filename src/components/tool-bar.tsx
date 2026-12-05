@@ -9,7 +9,7 @@ const TOOLS: { tool: Tool; label: string; icon: React.ReactNode }[] = [
   { tool: "highlighter", label: "Highlighter", icon: <Highlighter /> },
   { tool: "text", label: "Text", icon: <Type /> },
   { tool: "eraser", label: "Eraser", icon: <Eraser /> },
-  { tool: "lasso", label: "Lasso a part to ask about", icon: <LassoSelect /> },
+  { tool: "lasso", label: "Lasso a part to ask about (hold Space)", icon: <LassoSelect /> },
   { tool: "hand", label: "Move around", icon: <Hand /> },
 ];
 

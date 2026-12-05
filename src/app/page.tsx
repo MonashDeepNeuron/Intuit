@@ -40,6 +40,38 @@ export default function Home() {
     setPages(pagesRef.current);
   };
   const [tool, setTool] = useState<Tool>("pen");
+  // Holding Space lassos: the tool before it comes back on release.
+  const beforeSpace = useRef<Tool | null>(null);
+  const toolRef = useRef(tool);
+  useEffect(() => {
+    toolRef.current = tool;
+  }, [tool]);
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest("input, textarea, [contenteditable]");
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || typing(e)) return;
+      e.preventDefault(); // no page scroll, and no "click" on a focused button
+      if (e.repeat || beforeSpace.current) return;
+      beforeSpace.current = toolRef.current;
+      setTool("lasso");
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !beforeSpace.current) return;
+      e.preventDefault();
+      setTool(beforeSpace.current);
+      beforeSpace.current = null;
+    };
+    // Switching windows mid-hold would otherwise leave the lasso on.
+    const blur = () => up(new KeyboardEvent("keyup", { code: "Space" }));
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
   const [phase, setPhase] = useState<Phase>("idle");
   // pinned: the reply is also shown in a note beside the writing, so the bottom caption is for screen readers only.
   const [caption, setCaption] = useState<{ who: "you" | "tutor"; text: string; pinned?: boolean } | null>(null);
