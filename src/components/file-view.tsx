@@ -22,6 +22,7 @@ export function FileView({
   onUndo,
   onClose,
   collapse,
+  shown,
 }: {
   file: FileItem;
   tool: Tool;
@@ -29,6 +30,7 @@ export function FileView({
   onUndo: () => void;
   onClose: () => void;
   collapse: React.ReactNode; // the panel's collapse button, first in the header
+  shown: boolean; // false while the panel is collapsed: it stays mounted, but Escape is not its
 }) {
   const canvas = useCanvas({ tool, marks: file.marks, onCommit });
   const { svgRef, view, size } = canvas;
@@ -43,12 +45,13 @@ export function FileView({
   }
 
   useEffect(() => {
+    if (!shown) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !(e.target as HTMLElement).closest("input, textarea")) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, shown]);
 
   const iconButton =
     "grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl transition-colors duration-150 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-5";

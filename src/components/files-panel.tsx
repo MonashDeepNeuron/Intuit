@@ -10,6 +10,8 @@ import { FileView } from "./file-view";
 export const FILE_DRAG = "application/x-intuit-file";
 // The panel's width, shared with the page so the conversation box can move clear of it.
 export const PANEL_W = "max(22rem, 26vw)";
+// The slide in and out. The ring, Files button and conversation box move with the same timing.
+export const SLIDE = "duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
 const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 const iconButton =
@@ -19,6 +21,7 @@ const iconButton =
 // Adding (button, paste, or dropping on the panel) only adds to the list. Tap a file to open it here;
 // drag it onto the page to place it.
 export function FilesPanel({
+  shown,
   files,
   busy,
   onAdd,
@@ -30,6 +33,7 @@ export function FilesPanel({
   onCommitFile,
   onUndoFile,
 }: {
+  shown: boolean; // collapsed, it slides out to the right and stays mounted, keeping the open file
   files: FileItem[];
   busy: boolean;
   onAdd: (files: File[]) => void;
@@ -51,7 +55,9 @@ export function FilesPanel({
     <aside
       aria-label="Files"
       // Attached to the right edge of the screen, full height: raised only along its open left side.
-      className="neu absolute inset-y-0 right-0 z-20 flex flex-col gap-3 rounded-none border-y-0 border-r-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] text-graphite"
+      inert={!shown}
+      aria-hidden={!shown}
+      className={`neu absolute inset-y-0 right-0 z-20 flex flex-col transition-[translate,box-shadow] ${SLIDE} ${shown ? "" : "translate-x-full shadow-none"} gap-3 rounded-none border-y-0 border-r-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] text-graphite`}
       style={{ width: PANEL_W }}
       // Files from the computer dropped anywhere on the panel go into the list, not onto the page beneath.
       // Every drop is accepted, so the browser never opens a dropped file in place of the app.
@@ -67,7 +73,7 @@ export function FilesPanel({
       }}
     >
       {open ? (
-        <FileView key={open.id} file={open} tool={tool} onCommit={onCommitFile} onUndo={onUndoFile} onClose={onBack} collapse={collapse} />
+        <FileView key={open.id} file={open} tool={tool} onCommit={onCommitFile} onUndo={onUndoFile} onClose={onBack} collapse={collapse} shown={shown} />
       ) : (
         <>
           <header className="-mx-1 flex items-center gap-1">

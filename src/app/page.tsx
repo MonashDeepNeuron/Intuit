@@ -4,7 +4,7 @@ import { ArrowUp, AudioLines, Files, Loader2, Mic, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle } from "@/components/board";
 import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
-import { FILE_DRAG, FilesPanel, PANEL_W } from "@/components/files-panel";
+import { FILE_DRAG, FilesPanel, PANEL_W, SLIDE } from "@/components/files-panel";
 import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
 import { placePictures, readFiles } from "@/lib/import";
@@ -321,7 +321,7 @@ export default function Home() {
 
       {/* The ring and the Files button sit just left of the Files panel while it is open. */}
       <div
-        className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-4"
+        className={`absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-4 transition-[right] ${SLIDE}`}
         style={filesOpen ? { right: `calc(${PANEL_W} + 1rem)` } : undefined}
       >
         <ContextRing count={count} spend={spend} />
@@ -337,20 +337,19 @@ export default function Home() {
         </div>
       </div>
 
-      {filesOpen && (
-        <FilesPanel
+      <FilesPanel
+          shown={filesOpen}
           files={page.files}
           busy={importing}
           onAdd={(files) => void addFiles(files)}
           onCollapse={() => setFilesOpen(false)}
-          open={openFile}
+          open={page.files.find((f) => f.id === openFileId)}
           onOpen={openFileWindow}
           onBack={closeFile}
           tool={tool}
           onCommitFile={(marks) => openFile && updatePage(currentId, (p) => withFileMarks(p, openFile.id, marks))}
           onUndoFile={undo}
         />
-      )}
 
       <ToolBar
         tool={tool}
@@ -366,7 +365,7 @@ export default function Home() {
 
       {/* The conversation box centres in the space left of the Files panel while it is open. */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] transition-[padding] ${SLIDE}`}
         style={filesOpen ? { paddingRight: `calc(${PANEL_W} + 1rem)`, paddingLeft: "6rem" } : undefined}
       >
         <p aria-live="polite" className="flex items-center gap-2 text-sm font-bold text-graphite-soft empty:hidden">
