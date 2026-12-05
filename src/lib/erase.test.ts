@@ -24,3 +24,14 @@ test("the eraser never removes a picture, even inside it", () => {
 test("the eraser removes tutor marks", () => {
   assert.deepEqual(erasedBy([tutorLine], { x: 90, y: 62 }, 14), ["t"]);
 });
+
+const words: Mark = { id: "w", by: "you", kind: "text", pts: [{ x: 100, y: 100 }], text: "hypotenuse", s: 1 };
+
+test("the eraser removes typed text anywhere across its width", () => {
+  // font size 22, so "hypotenuse" spans about 0.6 * 22 * 10 = 132 wide and 22 tall from its top-left
+  assert.deepEqual(erasedBy([words], { x: 200, y: 110 }, 4), ["w"]);
+});
+
+test("the eraser leaves typed text when it passes beside it", () => {
+  assert.deepEqual(erasedBy([words], { x: 200, y: 140 }, 4), []);
+});

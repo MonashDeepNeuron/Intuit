@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, AudioLines, Eraser, Eye, FileUp, Hand, LassoSelect, Loader2, Mic, PenLine, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUp, AudioLines, Eraser, Eye, FileUp, Hand, Highlighter, Type, LassoSelect, Loader2, Mic, PenLine, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle, type Mark, type Pt, type Tool } from "@/components/board";
 import { type Change, diffStrokes, studentMarks } from "@/lib/changes";
@@ -244,6 +244,12 @@ export default function Home() {
       >
         <ToolButton label="Pen" active={tool === "pen"} onClick={() => setTool("pen")}>
           <PenLine />
+        </ToolButton>
+        <ToolButton label="Highlighter" active={tool === "highlighter"} onClick={() => setTool("highlighter")}>
+          <Highlighter />
+        </ToolButton>
+        <ToolButton label="Text" active={tool === "text"} onClick={() => setTool("text")}>
+          <Type />
         </ToolButton>
         <ToolButton label="Eraser" active={tool === "eraser"} onClick={() => setTool("eraser")}>
           <Eraser />

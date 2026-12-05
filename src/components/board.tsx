@@ -3,7 +3,7 @@
 import { getStroke } from "perfect-freehand";
 import { X } from "lucide-react";
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { erasedBy } from "@/lib/erase";
+import { erasedBy, textSize } from "@/lib/erase";
 import { hand } from "@/lib/fonts";
 
 export type Pt = { x: number; y: number; p?: number };
@@ -12,10 +12,13 @@ export type TutorKind = "text" | "line" | "arrow" | "box" | "ellipse" | "path" |
 // s = world units per screen pixel when the mark was made, so marks keep their on-screen size at any zoom.
 export type Mark =
   | { id: string; by: "you"; kind: "ink"; pts: Pt[]; s: number }
+  | { id: string; by: "you"; kind: "highlight"; pts: Pt[]; s: number }
+  // Typed text; pts[0] is its top-left.
+  | { id: string; by: "you"; kind: "text"; pts: Pt[]; text: string; s: number }
   // An imported picture or PDF page; pts are its top-left and bottom-right corners.
   | { id: string; by: "you"; kind: "image"; pts: Pt[]; href: string; s: number }
   | { id: string; by: "tutor"; kind: TutorKind; pts: Pt[]; text: string; delay: number; s: number };
-export type Tool = "pen" | "eraser" | "lasso" | "hand";
+export type Tool = "select" | "pen" | "highlighter" | "text" | "eraser" | "lasso" | "hand";
 // view: image pixels = world * k + (x, y).
 export type Snapshot = {
   image: string;
@@ -31,7 +34,6 @@ export type BoardHandle = {
   visible: () => { x0: number; y0: number; x1: number; y1: number }; // the world area on screen
 };
 
-// Literal colours, not CSS vars: snapshots are rendered without the stylesheet.
 // Theme colours come from CSS variables. Snapshots carry no stylesheet, so rasterize() copies their
 // current values onto the cloned SVG.
 const INK = "var(--color-ink)";
@@ -44,6 +46,16 @@ const PENCIL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="#111113" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
 )}") 2 22, crosshair`;
 const CROP_MAX = 640;
+const LAYER: Record<Mark["kind"], number> = { image: 0, highlight: 1, ink: 2, text: 2, line: 2, arrow: 2, box: 2, ellipse: 2, path: 2, note: 2 };
+const CURSOR: Record<Tool, string> = {
+  select: "default",
+  pen: PENCIL_CURSOR,
+  highlighter: "crosshair",
+  text: "text",
+  eraser: "cell",
+  lasso: "crosshair",
+  hand: "grab",
+};
 
 const avg = (a: number, b: number) => (a + b) / 2;
 function outlinePath(points: number[][]) {
@@ -96,6 +108,27 @@ const MarkView = memo(function MarkView({ m }: { m: Mark }) {
     const b = bounds(m.pts);
     return <image href={m.href} x={b.x0} y={b.y0} width={b.x1 - b.x0} height={b.y1 - b.y0} preserveAspectRatio="none" />;
   }
+  if (m.kind === "highlight") {
+    // A literal colour and opacity, so it looks the same in snapshots and in both themes.
+    return (
+      <polyline
+        points={m.pts.map((p) => `${p.x},${p.y}`).join(" ")}
+        fill="none"
+        stroke="#facc15"
+        strokeOpacity={0.45}
+        strokeWidth={18 * m.s}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (m.by === "you" && m.kind === "text") {
+    return (
+      <text x={m.pts[0].x} y={m.pts[0].y} dominantBaseline="hanging" fontSize={textSize(m)} style={{ fill: INK }} fontFamily={`${hand.style.fontFamily}, cursive`}>
+        {m.text}
+      </text>
+    );
+  }
   if (m.by === "you") {
     const pressure = m.pts.some((p) => p.p !== undefined && p.p !== 0.5);
     // perfect-freehand has fixed internal distances, so build the outline in screen pixels and scale it back.
@@ -116,7 +149,7 @@ const MarkView = memo(function MarkView({ m }: { m: Mark }) {
           x={p0.x}
           y={p0.y}
           dominantBaseline="hanging"
-          fontSize={24 * m.s}
+          fontSize={textSize(m)}
           style={{ fill: TUTOR, animationDelay: `${m.delay}ms` }}
           fontFamily={`${hand.style.fontFamily}, cursive`}
           className="word-in"
@@ -189,6 +222,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [live, setLive] = useState<Pt[] | null>(null);
+  const [liveKind, setLiveKind] = useState<"ink" | "highlight">("ink");
+  // A text box being typed, at a world point. Enter places it; Escape or leaving it empty drops it.
+  const [draft, setDraft] = useState<{ at: Pt; s: number } | null>(null);
   const [liveLasso, setLiveLasso] = useState<Pt[] | null>(null);
   const g = useRef({
     mode: null as null | "draw" | "erase" | "lasso" | "pan" | "pinch",
@@ -295,7 +331,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       setLiveLasso(null);
       s.mode = "pinch";
       s.pinch = pinchState();
-    } else if (tool === "hand" || e.button === 1 || (e.pointerType === "touch" && s.penSeen)) {
+    } else if (tool === "hand" || tool === "select" || e.button === 1 || (e.pointerType === "touch" && s.penSeen)) {
       s.mode = "pan";
     } else if (tool === "eraser" || e.button === 5) {
       s.mode = "erase";
@@ -305,9 +341,14 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       s.mode = "lasso";
       s.stroke = [p];
       setLiveLasso(s.stroke);
+    } else if (tool === "text") {
+      e.preventDefault(); // keep the new text box focused
+      s.mode = null;
+      setDraft({ at: p, s: 1 / viewRef.current.k });
     } else {
       s.mode = "draw";
       s.stroke = [p];
+      setLiveKind(tool === "highlighter" ? "highlight" : "ink");
       setLive(s.stroke);
     }
   };
@@ -346,7 +387,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     s.pointers.delete(e.pointerId);
     if (s.mode === "draw") {
       if (s.stroke.length > 1) {
-        onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "ink", pts: s.stroke, s: 1 / viewRef.current.k }]);
+        const kind = tool === "highlighter" ? "highlight" : "ink";
+        onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
       }
       setLive(null);
     } else if (s.mode === "lasso") {
@@ -388,7 +430,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       <svg
         ref={svgRef}
         className="absolute inset-0 h-full w-full touch-none select-none"
-        style={{ cursor: tool === "pen" ? PENCIL_CURSOR : tool === "hand" ? "grab" : tool === "eraser" ? "cell" : "crosshair" }}
+        style={{ cursor: CURSOR[tool] }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -412,10 +454,11 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
           <rect width="100%" height="100%" fill="url(#grid-major)" />
         </g>
         <g data-world transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          {marks.map((m) => (
-            <MarkView key={m.id} m={m} />
-          ))}
-          {live && <MarkView m={{ id: "live", by: "you", kind: "ink", pts: live, s: 1 / view.k }} />}
+          {/* Pictures at the back, then highlights, then writing, so a highlight never covers the ink. */}
+          {[0, 1, 2].map((layer) =>
+            marks.filter((m) => LAYER[m.kind] === layer).map((m) => <MarkView key={m.id} m={m} />),
+          )}
+          {live && <MarkView m={{ id: "live", by: "you", kind: liveKind, pts: live, s: 1 / view.k }} />}
           {lassoLoop && lassoLoop.length > 1 && (
             <path
               d={loopPath(lassoLoop)}
@@ -463,6 +506,19 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
         </div>
       )}
 
+      {draft && (
+        <TextDraft
+          key={`${draft.at.x},${draft.at.y}`}
+          left={draft.at.x * view.k + view.x}
+          top={draft.at.y * view.k + view.y}
+          fontSize={22 * draft.s * view.k}
+          onDone={(text) => {
+            setDraft(null);
+            if (text.trim()) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "text", pts: [draft.at], text: text.trim(), s: draft.s }]);
+          }}
+        />
+      )}
+
       <button
         type="button"
         onClick={() => zoomBy(1 / view.k)}
@@ -475,3 +531,30 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     </>
   );
 });
+
+// One line of typing on the page. Enter or clicking away places it; Escape drops it.
+function TextDraft({ left, top, fontSize, onDone }: { left: number; top: number; fontSize: number; onDone: (text: string) => void }) {
+  const [text, setText] = useState("");
+  const done = useRef(false);
+  const finish = (t: string) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(t);
+  };
+  return (
+    <input
+      autoFocus
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(text);
+        if (e.key === "Escape") finish("");
+      }}
+      onBlur={() => finish(text)}
+      aria-label="Type on the page. Enter to place it, Escape to cancel"
+      placeholder="Type"
+      className="absolute z-10 min-w-24 rounded-md bg-transparent font-hand text-graphite outline-2 outline-dashed outline-primary/60 placeholder:text-graphite-soft/60"
+      style={{ left, top, fontSize, lineHeight: 1, width: `${Math.max(4, text.length + 1)}ch` }}
+    />
+  );
+}

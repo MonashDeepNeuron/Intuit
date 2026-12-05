@@ -29,3 +29,9 @@ test("model view maps to page pixels and drops points closer than 6px", () => {
     erased: [],
   });
 });
+
+test("the student's highlights and typed text count as new", () => {
+  const hl: Mark = { id: "h", by: "you", kind: "highlight", pts: [{ x: 1, y: 0 }], s: 1 };
+  const words: Mark = { id: "w", by: "you", kind: "text", pts: [{ x: 2, y: 0 }], text: "a", s: 1 };
+  assert.deepEqual(diffStrokes(new Map(), [hl, words])?.added.map((s) => s.id), ["h", "w"]);
+});
