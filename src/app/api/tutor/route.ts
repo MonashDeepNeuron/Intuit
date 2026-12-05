@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
-import { MODEL, REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages } from "@/lib/tutor-request";
+import { MODEL, REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
 export type { TutorReply } from "@/lib/tutor-request";
 
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
 
   try {
     // The whole conversation of the page, dropping the oldest exchanges until it fits the limit.
-    const fit = await fitTurns(tutorBody.history, async (history) => {
+    const fit = await fitTurns(recentTurns(tutorBody.history), async (history) => {
       const r = await client.messages.countTokens({ ...REQUEST_BASE, messages: buildTutorMessages({ ...tutorBody, history }, change) });
       return r.input_tokens;
     });

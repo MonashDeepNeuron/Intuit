@@ -29,7 +29,7 @@ export const REQUEST_BASE = {
   output_config: { effort: "low" as const, format: zodOutputFormat(Reply) },
 };
 
-export { MAX_TURNS, type TutorBody, bodyProblem } from "./tutor-body";
+export { MAX_TURNS, type TutorBody, bodyProblem, recentTurns } from "./tutor-body";
 
 // Which parts of the question to include. Leaving parts out is how /api/context measures each one.
 type Include = { page: boolean; closeup: boolean; changes: boolean };

@@ -242,6 +242,15 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
   const [liveKind, setLiveKind] = useState<"ink" | "highlight">("ink");
   // A text box being typed, at a world point. Enter places it; Escape or leaving it empty drops it.
   const [draft, setDraft] = useState<{ at: Pt; s: number } | null>(null);
+  // The open box and what's typed in it, so a click elsewhere can place it before anything else happens.
+  const draftRef = useRef<{ at: Pt; s: number; text: string } | null>(null);
+  const placeDraft = (text: string) => {
+    const d = draftRef.current;
+    if (!d) return; // already placed or dropped
+    draftRef.current = null;
+    setDraft(null);
+    if (text.trim()) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
+  };
   // The picture selected with Select, and its box and rotation while a drag is changing them.
   const [selectedId, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ box: Box; rot: number } | null>(null);
@@ -380,9 +389,15 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       s.stroke = [p];
       setLiveLasso(s.stroke);
     } else if (tool === "text") {
-      e.preventDefault(); // keep the new text box focused
+      e.preventDefault(); // keep focus where it is: the open box, or the new one
       s.mode = null;
-      setDraft({ at: p, s: 1 / viewRef.current.k });
+      if (draftRef.current) {
+        placeDraft(draftRef.current.text); // clicking away places the open box; the next click opens a new one
+      } else {
+        const d = { at: p, s: 1 / viewRef.current.k };
+        draftRef.current = { ...d, text: "" };
+        setDraft(d);
+      }
     } else {
       s.mode = "draw";
       s.stroke = [p];
@@ -649,10 +664,10 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
           left={draft.at.x * view.k + view.x}
           top={draft.at.y * view.k + view.y}
           fontSize={22 * draft.s * view.k}
-          onDone={(text) => {
-            setDraft(null);
-            if (text.trim()) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "text", pts: [draft.at], text: text.trim(), s: draft.s }]);
+          onType={(text) => {
+            if (draftRef.current) draftRef.current.text = text;
           }}
+          onDone={placeDraft}
         />
       )}
 
@@ -670,7 +685,19 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
 });
 
 // One line of typing on the page. Enter or clicking away places it; Escape drops it.
-function TextDraft({ left, top, fontSize, onDone }: { left: number; top: number; fontSize: number; onDone: (text: string) => void }) {
+function TextDraft({
+  left,
+  top,
+  fontSize,
+  onType,
+  onDone,
+}: {
+  left: number;
+  top: number;
+  fontSize: number;
+  onType: (text: string) => void;
+  onDone: (text: string) => void;
+}) {
   const [text, setText] = useState("");
   const done = useRef(false);
   const finish = (t: string) => {
@@ -682,7 +709,10 @@ function TextDraft({ left, top, fontSize, onDone }: { left: number; top: number;
     <input
       autoFocus
       value={text}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => {
+        setText(e.target.value);
+        onType(e.target.value);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter") finish(text);
         if (e.key === "Escape") finish("");

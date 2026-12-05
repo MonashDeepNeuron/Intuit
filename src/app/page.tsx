@@ -8,6 +8,7 @@ import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
 import { filesToPictures, placePictures } from "@/lib/import";
 import { newPage, type Page, undo as undoPage, withMarks } from "@/lib/pages";
+import { recentTurns } from "@/lib/tutor-body";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
 import type { TutorReply } from "./api/tutor/route";
 
@@ -113,7 +114,7 @@ export default function Home() {
       const res = await fetch("/api/context", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ said: "", image: snap.image, focus: snap.focus, width: snap.width, height: snap.height, view: snap.view, history: current().turns }),
+        body: JSON.stringify({ said: "", image: snap.image, focus: snap.focus, width: snap.width, height: snap.height, view: snap.view, history: recentTurns(current().turns) }),
       });
       const data = (await res.json()) as ContextCount;
       if (seq === countSeq.current) setCount(res.ok ? data : "error");
@@ -149,7 +150,7 @@ export default function Home() {
           width: snap.width,
           height: snap.height,
           view: snap.view,
-          history: current().turns,
+          history: recentTurns(current().turns),
         }),
       });
       const data = (await res.json()) as TutorReply & { spend: Spend; error?: string };

@@ -25,3 +25,25 @@ test("the oldest exchanges are dropped, a question and its answer together, unti
 test("nothing can be sent when even the page alone is over the limit", async () => {
   assert.equal(await fitTurns(turns, counter(45_000)), null);
 });
+
+test("a long conversation is fitted with a handful of counts, not one per exchange", async () => {
+  const long: Turn[] = Array.from({ length: 200 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `t${i}` }));
+  let calls = 0;
+  const fit = await fitTurns(long, async (t) => (calls++, 5_000 + t.length * 1_000)); // fits with 35 turns → keep 34
+  assert.equal(fit?.turns.length, 34);
+  assert.equal(fit?.turns[0].role, "user");
+  assert.ok(calls <= 9, `${calls} count calls`);
+});
+
+test("when counting fails, the question still goes, with the newest turns that roughly fit", async () => {
+  const fit = await fitTurns(turns, async () => {
+    throw new Error("429 rate limited");
+  });
+  assert.deepEqual(fit?.turns, turns);
+  assert.equal(fit?.tokens, null);
+  const huge: Turn[] = Array.from({ length: 6 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "x".repeat(40_000) }));
+  const rough = await fitTurns(huge, async () => {
+    throw new Error("down");
+  });
+  assert.equal(rough?.turns.length, 2); // about 10,000 tokens a turn: only the last exchange fits the estimate
+});

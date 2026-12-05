@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT } from "@/lib/context";
-import { REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages } from "@/lib/tutor-request";
+import { REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
 // How many tokens the next question would use, and on what. Counting is free (no model call).
 // Each part is measured by counting the request with it and without it.
@@ -12,13 +12,14 @@ export async function POST(req: Request) {
   const problem = bodyProblem(body);
   if (problem) return Response.json({ error: problem }, { status: 400 });
   const change = getChange();
+  const history = recentTurns(body!.history);
   const none = { page: false, closeup: false, changes: false };
   const steps = [
     { ...body!, history: [] as TutorBody["history"], include: none }, // instructions alone
-    { ...body!, include: none }, // + conversation
-    { ...body!, include: { ...none, page: true } }, // + page picture
-    { ...body!, include: { ...none, page: true, closeup: true } }, // + circled close-up
-    { ...body!, include: { page: true, closeup: true, changes: true } }, // + recent changes = the real question
+    { ...body!, history, include: none }, // + conversation
+    { ...body!, history, include: { ...none, page: true } }, // + page picture
+    { ...body!, history, include: { ...none, page: true, closeup: true } }, // + circled close-up
+    { ...body!, history, include: { page: true, closeup: true, changes: true } }, // + recent changes = the real question
   ];
   try {
     const counts = await Promise.all(
