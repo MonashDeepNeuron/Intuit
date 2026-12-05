@@ -38,9 +38,10 @@ working but not extended.
 
 | Feature | Behaviour |
 |---|---|
-| Files button | Under the ring, with a badge counting this page's files. Opens and closes the Files column |
-| Files column | Down the right edge, with a close icon at its top left. "Add images or PDFs", Ctrl/⌘+V, and files dropped on the column add to the list only. PDFs keep their first 30 pages, with a notice if cut. Rows show a thumbnail, the name, a page count and "marked". No removing |
-| File window | Tap a file to open it over the canvas, with PDF pages stacked. Pen, Highlighter, Text and Eraser write on it; Select and Hand pan; Lasso is off, and holding Space does nothing. It has its own zoom, pan and undo (arrow, or Ctrl/⌘+Z while open). × or Escape closes, and the marks are kept. Writing stays dark grey in both themes, because pages are white. The tutor never sees it |
+| Files button | Under the ring, with a badge counting this page's files. Opens and collapses the Files panel |
+| Files panel | Docked down the right edge, full height, about a quarter of the screen wide (owner's sketch). A collapse icon at its top left; collapsing keeps the open file for next time. The conversation box moves left of it while it is open. It shows the list or the open file |
+| Files list | "Add images or PDFs", Ctrl/⌘+V, and files dropped on the panel add to the list only. PDFs keep their first 30 pages, with a notice if cut. Rows show a thumbnail, the name, a page count and "marked". No removing |
+| Open file | Tap a file to open it in the panel, with PDF pages stacked. Pen, Highlighter, Text and Eraser write on it; Select and Hand pan; Lasso is off, and holding Space does nothing. It has its own zoom, pan and undo (arrow, or Ctrl/⌘+Z and the left bar's Undo while shown). The back arrow or Escape returns to the list, and the marks are kept. Writing stays dark grey in both themes, because pages are white. The tutor never sees it |
 | Drop to place | Drag a row onto the canvas, or drop a file from the computer (which also adds it to the list). It lands centred on the drop point, its top at the pointer, 40% of the screen width at the current zoom, with PDF pages stacked. It is the clean original, without file-window marks |
 
 **Also fixed** (stage 1 deferred issues 1, 2, 3, 4 and 6): a fast picture drag keeps its last move, a
@@ -61,6 +62,12 @@ is already under the ink, and Backspace on a focused button no longer deletes th
   - Releasing Space could bring Lasso back inside the window.
   - The left bar's Undo and Clear acted on the hidden canvas. Now Undo follows Ctrl/⌘+Z (the window while
     one is open), and Clear is off while a file is open.
+
+**Owner feedback, same day**
+- The file window became the right-hand Files panel above (owner sketched its size and asked for it to
+  collapse). The list and the open file share it.
+- The context ring's ring and label were out of line in the owner's browser: the svg was absolutely
+  placed with no width. They now share one centred grid cell with fixed sizes.
 
 **Deferred small issues**
 1. (From stage 1, issue 5) Past 40k the ring stays at 100%, and its parts count the 200-turn history, not
@@ -132,8 +139,8 @@ The "What do you want to learn?" greeting was removed.
 | `src/components/board.tsx` | The canvas: picture selection frame, lasso, tutor notes, snapshots (`rasterize`), the grid and the zoom button. `BoardHandle.toWorld` turns a drop point into page space |
 | `src/components/use-canvas.tsx` | Gestures shared by the canvas and the file window: wheel and pinch zoom, panning, drawing, highlighting, erasing, the text box. The canvas adds picture editing and the lasso through `claim` |
 | `src/components/marks.tsx` | Drawing marks as SVG (`MarkView`, `MarkLayers`) and the text box (`TextDraft`) |
-| `src/components/files-column.tsx` | The Files column. Rows drag with the `application/x-intuit-file` type |
-| `src/components/file-window.tsx` | The file window: pages stacked 1000 units wide, its marks, its own undo |
+| `src/components/files-panel.tsx` | The Files panel: the list, or the open file. Rows drag with the `application/x-intuit-file` type. `PANEL_W` is its width |
+| `src/components/file-view.tsx` | An open file: pages stacked 1000 units wide, its marks, its own undo |
 | `src/components/tool-bar.tsx` | Left tool bar and `ToolButton` |
 | `src/components/context-ring.tsx` | Ring and its panel |
 | `src/lib/pages.ts` | `Page` = marks, undo stack (`past`), conversation (`turns`), `seen` strokes, `files`. `withMarks`, `undo`; `FileItem` with its own marks and undo: `newFile`, `withFiles`, `withFileMarks`, `undoFile` |

@@ -4,8 +4,7 @@ import { ArrowUp, AudioLines, Files, Loader2, Mic, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle } from "@/components/board";
 import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
-import { FileWindow } from "@/components/file-window";
-import { FILE_DRAG, FilesColumn } from "@/components/files-column";
+import { FILE_DRAG, FilesPanel, PANEL_W } from "@/components/files-panel";
 import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
 import { placePictures, readFiles } from "@/lib/import";
@@ -47,7 +46,8 @@ export default function Home() {
   // window has the keyboard's undo and the lasso is off.
   const [filesOpen, setFilesOpen] = useState(false);
   const [openFileId, setOpenFileId] = useState<string | null>(null);
-  const openFile = page.files.find((f) => f.id === openFileId);
+  // A file only counts as open while the panel shows it: collapsed, the canvas has the keys and the lasso back.
+  const openFile = filesOpen ? page.files.find((f) => f.id === openFileId) : undefined;
   const openRef = useRef<string | null>(null);
   useEffect(() => {
     openRef.current = openFile?.id ?? null;
@@ -323,7 +323,7 @@ export default function Home() {
         <ContextRing count={count} spend={spend} />
         <div className="neu rounded-full p-1 text-graphite">
           <ToolButton
-            label={`${filesOpen ? "Close" : "Open"} files (${page.files.length})`}
+            label={`${filesOpen ? "Collapse" : "Open"} files (${page.files.length})`}
             active={filesOpen}
             badge={page.files.length}
             onClick={() => setFilesOpen((o) => !o)}
@@ -333,27 +333,18 @@ export default function Home() {
         </div>
       </div>
 
-      {openFile && (
-        <FileWindow
-          key={openFile.id}
-          file={openFile}
-          tool={tool}
-          onCommit={(marks) => updatePage(currentId, (p) => withFileMarks(p, openFile.id, marks))}
-          onUndo={undo}
-          onClose={closeFile}
-          onAdd={(files) => void addFiles(files)}
-          inset={{ left: "5.5rem", right: filesOpen ? "24.5rem" : "5.5rem" }}
-        />
-      )}
-
       {filesOpen && (
-        <FilesColumn
+        <FilesPanel
           files={page.files}
           busy={importing}
           onAdd={(files) => void addFiles(files)}
+          onCollapse={() => setFilesOpen(false)}
+          open={openFile}
           onOpen={openFileWindow}
-          onClose={() => setFilesOpen(false)}
-          openId={openFile?.id ?? null}
+          onBack={closeFile}
+          tool={tool}
+          onCommitFile={(marks) => openFile && updatePage(currentId, (p) => withFileMarks(p, openFile.id, marks))}
+          onUndoFile={undo}
         />
       )}
 
@@ -369,7 +360,11 @@ export default function Home() {
         off={openFile ? ["lasso"] : []}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      {/* The conversation box centres in the space left of the Files panel while it is open. */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        style={filesOpen ? { paddingRight: `calc(${PANEL_W} + 7rem)`, paddingLeft: "6rem" } : undefined}
+      >
         <p aria-live="polite" className="flex items-center gap-2 text-sm font-bold text-graphite-soft empty:hidden">
           {phase !== "idle" && <span className="size-2 rounded-full bg-primary" />}
           {STATUS[phase] || (importing ? "Adding files" : "")}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Undo2, X } from "lucide-react";
+import { ChevronLeft, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { stack } from "@/lib/import";
 import type { Mark, Tool } from "@/lib/marks";
@@ -11,26 +11,24 @@ import { useCanvas } from "./use-canvas";
 
 // World width of a file's pages in the window. Marks are stored in this space.
 const PAGE_W = 1000;
-const MARGIN = 24; // screen px around the pages when the window opens
+const MARGIN = 16; // screen px around the pages when the window opens
 
-// A file opened over the canvas. Pen, Highlighter, Text and Eraser mark it; Select and Hand pan. Its marks
-// are its own (own undo, kept for next time) and the tutor never sees them.
-export function FileWindow({
+// A file open in the Files panel. Pen, Highlighter, Text and Eraser mark it; Select and Hand pan. Its marks
+// are its own (own undo, kept for next time) and the tutor never sees them. onClose goes back to the list.
+export function FileView({
   file,
   tool,
   onCommit,
   onUndo,
   onClose,
-  onAdd,
-  inset,
+  collapse,
 }: {
   file: FileItem;
   tool: Tool;
   onCommit: (marks: Mark[]) => void;
   onUndo: () => void;
   onClose: () => void;
-  onAdd: (files: File[]) => void; // files dropped on the window go into the list, like the column
-  inset: { left: string; right: string };
+  collapse: React.ReactNode; // the panel's collapse button, first in the header
 }) {
   const canvas = useCanvas({ tool, marks: file.marks, onCommit });
   const { svgRef, view, size } = canvas;
@@ -56,37 +54,26 @@ export function FileWindow({
     "grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl transition-colors duration-150 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-5";
 
   return (
-    <section
-      role="dialog"
-      aria-label={file.name}
-      className="neu absolute bottom-28 top-[max(1rem,env(safe-area-inset-top))] z-10 flex flex-col overflow-hidden rounded-3xl text-graphite"
-      style={inset}
-      // Nothing is dropped through the window onto the page behind it. Files from the computer go into the
-      // list; every drop is accepted, so the browser never opens a dropped file in place of the app.
-      onDragOver={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        e.dataTransfer.dropEffect = e.dataTransfer.types.includes("Files") ? "copy" : "none";
-      }}
-      onDrop={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        onAdd([...e.dataTransfer.files]);
-      }}
-    >
-      <header className="flex items-center gap-1 border-b border-graphite/10 p-1.5">
-        <h2 className="min-w-0 flex-1 truncate px-3 font-bold">{file.name}</h2>
+    <>
+      <header className="-mx-1 flex items-center gap-0.5">
+        {collapse}
+        <button type="button" onClick={onClose} aria-label="Back to files (Escape)" title="Back to files (Escape)" className={iconButton}>
+          <ChevronLeft />
+        </button>
+        <h2 className="min-w-0 flex-1 truncate px-1 font-bold" title={file.name}>
+          {file.name}
+        </h2>
         <span className="sr-only">Your marks here are kept, and the tutor doesn&apos;t see them.</span>
         <button type="button" onClick={onUndo} disabled={!file.past.length} aria-label="Undo in this file (Ctrl or ⌘ + Z)" title="Undo in this file (Ctrl or ⌘ + Z)" className={iconButton}>
           <Undo2 />
         </button>
-        <ZoomButton k={view.k} onReset={() => canvas.zoomBy(1 / view.k)} />
-        <button type="button" onClick={onClose} aria-label="Close (Escape)" title="Close (Escape)" className={iconButton}>
-          <X />
-        </button>
+        <ZoomButton k={view.k} onReset={() => canvas.zoomBy(1 / view.k)} className="min-w-14 px-2" />
       </header>
       {/* Files are white pages in both themes, so writing on them stays dark grey (light mode's ink). */}
-      <div className="relative min-h-0 flex-1" style={{ "--color-ink": "#3b3f48", "--color-graphite": "#3b3f48" } as React.CSSProperties}>
+      <div
+        className="neu-in relative -mx-1 -mb-1 min-h-0 flex-1 overflow-hidden rounded-2xl"
+        style={{ "--color-ink": "#3b3f48", "--color-graphite": "#3b3f48" } as React.CSSProperties}
+      >
         <svg
           ref={svgRef}
           className="absolute inset-0 h-full w-full touch-none select-none"
@@ -114,6 +101,6 @@ export function FileWindow({
         </svg>
         {canvas.textDraft}
       </div>
-    </section>
+    </>
   );
 }

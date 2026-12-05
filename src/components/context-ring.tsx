@@ -55,7 +55,10 @@ export function ContextRing({ count, spend }: { count: ContextCount | null | "er
         title="How much the tutor is reading"
         className="neu grid size-14 cursor-pointer place-items-center rounded-full text-graphite"
       >
-        <svg viewBox="0 0 40 40" className="absolute inset-1.5 -rotate-90" aria-hidden>
+        {/* The ring and the label share one grid cell, centred, with fixed sizes: an absolutely placed svg
+            without a width is sized differently from browser to browser. The ring starts at 12 o'clock and
+            fills clockwise. */}
+        <svg viewBox="0 0 40 40" width={44} height={44} className="col-start-1 row-start-1 size-11 -rotate-90" aria-hidden>
           <circle cx={20} cy={20} r={R} fill="none" strokeWidth={4} className="stroke-graphite/10" />
           <circle
             cx={20}
@@ -69,7 +72,7 @@ export function ContextRing({ count, spend }: { count: ContextCount | null | "er
             className={`transition-[stroke-dashoffset] duration-300 ease-out ${high ? "stroke-primary" : "stroke-graphite-soft"}`}
           />
         </svg>
-        <span className={`relative text-xs font-bold tabular-nums ${high ? "text-primary" : ""}`}>{label}</span>
+        <span className={`col-start-1 row-start-1 text-xs font-bold leading-none tabular-nums ${high ? "text-primary" : ""}`}>{label}</span>
       </button>
 
       {open && (

@@ -34,8 +34,8 @@ What the tutor knows on a node's page:
 Where the code is ready for it:
 - Pages are `Record<string, Page>` with `currentId` (fixed `"main"` today) in `src/app/page.tsx`. Each
   `Page` already has its own files.
-- The open file window and the Files column read `page.files` of the current page. Close the window when
-  the page changes.
+- The Files panel reads `page.files` of the current page and shows the list or the open file. Go back to
+  the list when the page changes.
 - Lasso is a `claim` in `board.tsx` (`useCanvas` in `use-canvas.tsx`). A node link needs a tap-versus-drag
   test there: a tap opens it, a drag starting on it still writes.
 - `view` lives inside `useCanvas`. The spec wants a view per page, so lift it or key the board by page.
