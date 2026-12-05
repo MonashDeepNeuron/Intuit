@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle, type Mark, type Pt, type Tool } from "@/components/board";
 import { type Change, diffStrokes, studentMarks } from "@/lib/changes";
 import { filesToPictures, placePictures } from "@/lib/import";
+import { newPage, type Page, undo as undoPage, withMarks } from "@/lib/pages";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
 import type { TutorReply } from "./api/tutor/route";
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
-type Turn = { role: "user" | "assistant"; content: string };
 type Spend = { turnUsd: number; spentUsd: number; capUsd: number; model: string };
 // Post the change once the pen has rested this long, so a word in progress is not posted letter by letter.
 const SETTLE_MS = 1500;
@@ -23,8 +23,20 @@ const STATUS: Record<Phase, string> = {
 
 export default function Home() {
   const board = useRef<BoardHandle>(null);
-  const [marks, setMarks] = useState<Mark[]>([]);
-  const [past, setPast] = useState<Mark[][]>([]);
+  // Every page has its own marks, undo, conversation and seen strokes. Stage 1 has one page; stage 3 adds
+  // node pages. Async work (a tutor reply, an import) names the page it started on and lands there.
+  const [start] = useState(() => newPage("main")); // a fixed id: random ones would differ between server and browser
+  const [pages, setPages] = useState<Record<string, Page>>(() => ({ [start.id]: start }));
+  const pagesRef = useRef(pages);
+  const currentId = start.id;
+  const page = pages[currentId];
+  const current = () => pagesRef.current[currentId];
+  const updatePage = (id: string, fn: (p: Page) => Page) => {
+    const p = pagesRef.current[id];
+    if (!p) return;
+    pagesRef.current = { ...pagesRef.current, [id]: fn(p) };
+    setPages(pagesRef.current);
+  };
   const [tool, setTool] = useState<Tool>("pen");
   const [phase, setPhase] = useState<Phase>("idle");
   // pinned: the reply is also shown in a note beside the writing, so the bottom caption is for screen readers only.
@@ -36,26 +48,13 @@ export default function Home() {
   const [spend, setSpend] = useState<Spend | null>(null);
   const [canListen, setCanListen] = useState(true);
   const [lasso, setLasso] = useState<Pt[] | null>(null);
-  const history = useRef<Turn[]>([]);
   const recognizer = useRef<ReturnType<typeof createRecognizer>>(null);
   const heard = useRef("");
-  const seen = useRef(new Map<string, Mark>()); // student strokes the tutor has already been sent
   const [pending, setPending] = useState<Change | null>(null);
 
-  const marksRef = useRef<Mark[]>([]);
   const [started, setStarted] = useState(false);
-  const commit = (next: Mark[]) => {
-    const prev = marksRef.current;
-    setPast((p) => [...p.slice(-50), prev]);
-    marksRef.current = next;
-    setMarks(next);
-  };
-  const undo = () => {
-    if (!past.length) return;
-    marksRef.current = past[past.length - 1];
-    setMarks(marksRef.current);
-    setPast((p) => p.slice(0, -1));
-  };
+  const commit = (next: Mark[]) => updatePage(currentId, (p) => withMarks(p, next));
+  const undo = () => updatePage(currentId, undoPage);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
@@ -65,15 +64,17 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [past]); // eslint-disable-line react-hooks/exhaustive-deps -- undo only reads past and refs
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- undo only reads refs
 
   async function addFiles(files: File[]) {
     if (!files.length) return;
     setError("");
     setImporting(true);
+    const id = currentId;
     try {
+      const area = board.current!.visible();
       const { pictures, notes } = await filesToPictures(files);
-      if (pictures.length) commit([...marksRef.current, ...placePictures(pictures, board.current!.visible())]);
+      if (pictures.length) updatePage(id, (p) => withMarks(p, [...p.marks, ...placePictures(pictures, area)]));
       if (notes.length) setError(notes.join(" "));
     } finally {
       setImporting(false);
@@ -92,7 +93,8 @@ export default function Home() {
 
   // Sends the server everything changed since the tutor last looked (or null). Free: no model call.
   async function syncChange() {
-    const change = diffStrokes(seen.current, marksRef.current);
+    const { seen, marks } = current();
+    const change = diffStrokes(seen, marks);
     setPending(change);
     // A failed post loses nothing: the change is recomputed from the strokes on the next sync.
     await fetch("/api/changes", {
@@ -104,7 +106,7 @@ export default function Home() {
   useEffect(() => {
     const t = setTimeout(() => void syncChange(), SETTLE_MS);
     return () => clearTimeout(t);
-  }, [marks]);
+  }, [page.marks]); // eslint-disable-line react-hooks/exhaustive-deps -- syncChange only reads refs
 
   async function ask(said: string) {
     unlockSpeech();
@@ -113,9 +115,10 @@ export default function Home() {
     setStarted(true);
     setPhase("thinking");
     setCaption(said ? { who: "you", text: said } : null);
+    const id = currentId;
     try {
       await syncChange(); // include strokes from the last moments, before the settle timer fires
-      const looked = studentMarks(marksRef.current);
+      const looked = studentMarks(current().marks);
       const snap = await board.current!.snapshot(lasso);
       const res = await fetch("/api/tutor", {
         method: "POST",
@@ -127,14 +130,14 @@ export default function Home() {
           width: snap.width,
           height: snap.height,
           view: snap.view,
-          history: history.current,
+          history: current().turns,
         }),
       });
       const data = (await res.json()) as TutorReply & { spend: Spend; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Something went wrong. Try again.");
 
       setSpend(data.spend);
-      seen.current = looked;
+      updatePage(id, (p) => ({ ...p, seen: looked }));
       void syncChange(); // the tutor has seen them: clears the change, keeping strokes drawn while it was thinking
       const drawn: Mark[] = data.draw.map((d, i) => ({
         id: crypto.randomUUID(),
@@ -149,12 +152,15 @@ export default function Home() {
         const at = snap.toWorld(data.about);
         drawn.push({ id: crypto.randomUUID(), by: "tutor", kind: "note", pts: [at], text: data.say, delay: 0, s: snap.unit });
       }
-      if (drawn.length) commit([...marksRef.current, ...drawn]); // no empty undo step when the tutor only talks
-      history.current = [
-        ...history.current,
-        { role: "user" as const, content: `${lasso ? "(about the part I circled) " : ""}${said || "(asked you to look)"}` },
-        { role: "assistant" as const, content: data.say },
-      ].slice(-8);
+      if (drawn.length) updatePage(id, (p) => withMarks(p, [...p.marks, ...drawn])); // no empty undo step when the tutor only talks
+      updatePage(id, (p) => ({
+        ...p,
+        turns: [
+          ...p.turns,
+          { role: "user", content: `${lasso ? "(about the part I circled) " : ""}${said || "(asked you to look)"}` },
+          { role: "assistant", content: data.say },
+        ],
+      }));
       setLasso(null);
       setCaption({ who: "tutor", text: data.say, pinned: !!data.about });
       setPhase("speaking");
@@ -203,7 +209,7 @@ export default function Home() {
     >
       <Board
         ref={board}
-        marks={marks}
+        marks={page.marks}
         tool={tool}
         onCommit={commit}
         lasso={lasso}
@@ -253,10 +259,10 @@ export default function Home() {
           <Eye />
         </ToolButton>
         <Divider />
-        <ToolButton label="Undo" onClick={undo} disabled={!past.length}>
+        <ToolButton label="Undo" onClick={undo} disabled={!page.past.length}>
           <Undo2 />
         </ToolButton>
-        <ToolButton label="Clear page" onClick={() => commit([])} disabled={!marks.length}>
+        <ToolButton label="Clear page" onClick={() => commit([])} disabled={!page.marks.length}>
           <Trash2 />
         </ToolButton>
       </nav>
