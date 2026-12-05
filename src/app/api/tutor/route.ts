@@ -1,11 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { z } from "zod";
 import { getChange } from "@/lib/change-store";
-import { changeForModel } from "@/lib/changes";
-import { TEACHING_FLOW } from "@/lib/teaching";
+import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
+import { MODEL, REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages } from "@/lib/tutor-request";
 
-const MODEL = process.env.TUTOR_MODEL ?? "claude-opus-5-5";
+export type { TutorReply } from "@/lib/tutor-request";
+
 // USD per million tokens [input, output]; thinking tokens bill as output.
 const PRICES: Record<string, [number, number]> = {
   "claude-opus-5-5": [4, 20],
@@ -14,19 +13,6 @@ const PRICES: Record<string, [number, number]> = {
 };
 const CAP_USD = Number(process.env.TUTOR_BUDGET_USD ?? 2);
 let spentUsd = 0; // per server process, resets on restart
-
-const Reply = z.object({
-  say: z.string(),
-  about: z.object({ x: z.number(), y: z.number() }).nullable(),
-  draw: z.array(
-    z.object({
-      kind: z.enum(["text", "line", "arrow", "box", "ellipse", "path"]),
-      points: z.array(z.object({ x: z.number(), y: z.number() })),
-      text: z.string(),
-    }),
-  ),
-});
-export type TutorReply = z.infer<typeof Reply>;
 
 const client = new Anthropic();
 
@@ -37,58 +23,28 @@ export async function POST(req: Request) {
       { status: 402 },
     );
   }
-  const { said, image, focus, width, height, view, history } = (await req.json()) as {
-    said: string;
-    image: string;
-    focus?: string;
-    width: number;
-    height: number;
-    view: { k: number; x: number; y: number };
-    history: Anthropic.MessageParam[];
-  };
-  if (![view?.k, view?.x, view?.y].every(Number.isFinite)) {
-    return Response.json({ error: "Missing page view." }, { status: 400 });
-  }
+  const raw = (await req.json().catch(() => null)) as TutorBody | null;
+  const problem = bodyProblem(raw);
+  if (problem) return Response.json({ error: problem }, { status: 400 });
+  const tutorBody = raw!;
   const change = getChange();
-  if (image.length + (focus?.length ?? 0) > 3_000_000) {
-    return Response.json({ error: "The page snapshot is too large." }, { status: 413 });
-  }
-
-  const content: Anthropic.ContentBlockParam[] = [
-    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-  ];
-  if (focus) {
-    content.push(
-      { type: "text", text: "Close-up of the area the student circled:" },
-      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: focus } },
-    );
-  }
-  if (change) {
-    content.push({
-      type: "text",
-      text: `What the student added or erased since you last looked, in the first image's pixel coordinates (box is [x0, y0, x1, y1]; pts trace each new stroke). Use it to see what is new; the image shows how it looks:
-${JSON.stringify(changeForModel(change, view))}`,
-    });
-  }
-  content.push({
-    type: "text",
-    text: [
-      `The first image is the page as the student sees it, ${width}×${height}px. Your ink is coral red; theirs is grey.`,
-      focus &&
-        "They circled part of the page with an orange dashed loop, and their question is about what's inside it. Answer about that part only, and put your marks right beside the loop, using the first image's coordinates.",
-      `Student said: ${said || `(nothing; they want you to look at the ${focus ? "circled part" : "page"})`}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  });
 
   try {
+    // The whole conversation of the page, dropping the oldest exchanges until it fits the limit.
+    const fit = await fitTurns(tutorBody.history, async (history) => {
+      const r = await client.messages.countTokens({ ...REQUEST_BASE, messages: buildTutorMessages({ ...tutorBody, history }, change) });
+      return r.input_tokens;
+    });
+    if (!fit) {
+      return Response.json(
+        { error: `This question is over the ${CONTEXT_LIMIT.toLocaleString()}-token limit even without the earlier conversation. Clear some of the page and try again.` },
+        { status: 413 },
+      );
+    }
     const res = await client.messages.parse({
-      model: MODEL,
+      ...REQUEST_BASE,
       max_tokens: 3000,
-      system: TEACHING_FLOW,
-      output_config: { effort: "low", format: zodOutputFormat(Reply) },
-      messages: [...history, { role: "user", content }],
+      messages: buildTutorMessages({ ...tutorBody, history: fit.turns }, change),
     });
 
     const [pin, pout] = PRICES[MODEL] ?? PRICES["claude-opus-5-5"];
