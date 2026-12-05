@@ -192,8 +192,6 @@ export default function Home() {
     r.start();
   }
 
-  const empty = marks.length === 0 && !started && phase === "idle";
-
   return (
     <main
       className="fixed inset-0 overflow-hidden bg-paper"
@@ -222,24 +220,11 @@ export default function Home() {
         }
       />
 
-      {empty && (
-        <div className="pointer-events-none absolute inset-x-6 top-[30%] text-center text-tutor">
-          <p className="font-hand text-4xl text-balance sm:text-5xl">What do you want to learn?</p>
-          <p className="mx-auto mt-4 max-w-md text-lg text-graphite-soft text-pretty">
-            Tap the mic and say it. Write on the page any time; I can see what you write.
-          </p>
-        </div>
-      )}
 
-      <header className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-[max(1rem,env(safe-area-inset-top))] px-5">
-        <p aria-live="polite" className="flex h-9 items-center gap-2 text-sm font-bold text-graphite-soft">
-          {phase !== "idle" && <span className="size-2 rounded-full bg-tutor" />}
-          {STATUS[phase] ||
-            (importing ? "Adding files" : pending && <span className="tabular-nums">{pendingLabel(pending)}</span>)}
-        </p>
+      <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-end gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] max-sm:pt-16">
         {spend && (
           <p
-            className="rounded-full bg-paper-hi/90 px-3 py-1.5 text-xs text-graphite-soft tabular-nums shadow-[0_1px_3px_rgb(27_34_30/0.15)]"
+            className="neu pointer-events-auto rounded-full px-4 py-2 text-xs text-graphite-soft tabular-nums"
             title={`Model: ${spend.model}. Budget resets when the server restarts.`}
           >
             Last reply ${spend.turnUsd.toFixed(3)} · ${spend.spentUsd.toFixed(2)} of ${spend.capUsd.toFixed(2)} demo budget
@@ -247,10 +232,65 @@ export default function Home() {
         )}
       </header>
 
-      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <nav
+        aria-label="Tools"
+        className="neu absolute left-4 top-1/2 flex max-h-[calc(100dvh-10rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-3xl p-1.5 text-graphite"
+      >
+        <ToolButton label="Pen" active={tool === "pen"} onClick={() => setTool("pen")}>
+          <PenLine />
+        </ToolButton>
+        <ToolButton label="Eraser" active={tool === "eraser"} onClick={() => setTool("eraser")}>
+          <Eraser />
+        </ToolButton>
+        <ToolButton label="Lasso a part to ask about" active={tool === "lasso"} onClick={() => setTool("lasso")}>
+          <LassoSelect />
+        </ToolButton>
+        <ToolButton label="Move around" active={tool === "hand"} onClick={() => setTool("hand")}>
+          <Hand />
+        </ToolButton>
+        <Divider />
+        <ToolButton label="Check my page" onClick={() => void ask("")} disabled={phase === "thinking"}>
+          <Eye />
+        </ToolButton>
+        <Divider />
+        <ToolButton label="Undo" onClick={undo} disabled={!past.length}>
+          <Undo2 />
+        </ToolButton>
+        <ToolButton label="Clear page" onClick={() => commit([])} disabled={!marks.length}>
+          <Trash2 />
+        </ToolButton>
+      </nav>
+
+      <div className="neu absolute right-4 top-1/2 -translate-y-1/2 rounded-full p-1 text-graphite">
+        <ToolButton
+          label="Add images or PDFs. You can also paste or drop them on the page"
+          onClick={() => fileInput.current!.click()}
+          disabled={importing}
+        >
+          <FileUp />
+        </ToolButton>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*,application/pdf,.pdf"
+          multiple
+          hidden
+          onChange={(e) => {
+            void addFiles([...(e.target.files ?? [])]);
+            e.target.value = ""; // so choosing the same file again still fires
+          }}
+        />
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <p aria-live="polite" className="flex items-center gap-2 text-sm font-bold text-graphite-soft empty:hidden">
+          {phase !== "idle" && <span className="size-2 rounded-full bg-primary" />}
+          {STATUS[phase] ||
+            (importing ? "Adding files" : pending && <span className="tabular-nums">{pendingLabel(pending)}</span>)}
+        </p>
         <div className="flex w-full max-w-2xl flex-col gap-2">
           {error ? (
-            <p role="alert" className="rounded-2xl bg-paper-hi px-5 py-3 text-center text-alert shadow-float">
+            <p role="alert" className="neu pointer-events-auto rounded-2xl px-5 py-3 text-center text-alert">
               {error}
             </p>
           ) : (
@@ -259,7 +299,7 @@ export default function Home() {
                 className={
                   caption.pinned
                     ? "sr-only"
-                    : `rounded-2xl bg-paper-hi/95 px-5 py-3 text-center text-lg leading-snug text-pretty shadow-float ${
+                    : `neu pointer-events-auto rounded-2xl px-5 py-3 text-center text-lg leading-snug text-pretty ${
                         caption.who === "tutor" ? "text-tutor" : "text-graphite"
                       }`
                 }
@@ -270,92 +310,46 @@ export default function Home() {
               </p>
             )
           )}
-          {(phase === "idle" || phase === "speaking") && !lasso && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (typed.trim()) void ask(typed.trim());
+          <form
+            className="neu pointer-events-auto flex items-center gap-2 rounded-full p-1.5 outline-primary focus-within:outline-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (typed.trim() && phase !== "thinking") {
+                void ask(typed.trim());
                 setTyped("");
-              }}
-            >
-              <input
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                aria-label={started ? "Type a reply" : "Type a question"}
-                placeholder={
-                  started ? "Type a reply" : canListen ? "Or type a question" : "Voice isn't supported in this browser. Type a question"
-                }
-                className="h-12 w-full rounded-2xl bg-paper-hi/95 px-5 text-base text-graphite shadow-float placeholder:text-graphite-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tutor"
-              />
-            </form>
-          )}
-        </div>
-
-        <nav
-          aria-label="Tools"
-          className="flex items-center gap-1 rounded-full bg-dock p-1.5 text-dock-fg shadow-float sm:gap-1.5 sm:p-2"
-        >
-          <ToolButton label="Pen" active={tool === "pen"} onClick={() => setTool("pen")}>
-            <PenLine />
-          </ToolButton>
-          <ToolButton label="Eraser" active={tool === "eraser"} onClick={() => setTool("eraser")}>
-            <Eraser />
-          </ToolButton>
-          <ToolButton label="Lasso a part to ask about" active={tool === "lasso"} onClick={() => setTool("lasso")}>
-            <LassoSelect />
-          </ToolButton>
-          <ToolButton label="Move around" active={tool === "hand"} onClick={() => setTool("hand")} className="max-sm:hidden">
-            <Hand />
-          </ToolButton>
-          <ToolButton
-            label="Add images or PDFs. You can also paste or drop them on the page"
-            onClick={() => fileInput.current!.click()}
-            disabled={importing}
-          >
-            <FileUp />
-          </ToolButton>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/*,application/pdf,.pdf"
-            multiple
-            hidden
-            onChange={(e) => {
-              void addFiles([...(e.target.files ?? [])]);
-              e.target.value = ""; // so choosing the same file again still fires
+              }
             }}
-          />
-
-          <button
-            type="button"
-            onClick={toggleMic}
-            disabled={phase === "thinking" || !canListen}
-            aria-label={
-              phase === "listening" ? "Stop and send" : phase === "speaking" ? "Interrupt and talk" : "Talk to the tutor"
-            }
-            aria-pressed={phase === "listening"}
-            className="relative mx-1.5 grid size-16 cursor-pointer place-items-center rounded-full bg-tutor text-white transition-[transform,background-color] duration-150 ease-out hover:bg-tutor-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 sm:mx-2"
           >
-            {phase === "listening" && <span className="listening-ring absolute inset-0 rounded-full border-2 border-tutor" />}
-            {phase === "thinking" ? (
-              <Loader2 className="size-7 animate-spin motion-reduce:animate-none" />
-            ) : phase === "speaking" ? (
-              <AudioLines className="size-7" />
-            ) : (
-              <Mic className="size-7" />
-            )}
-          </button>
-
-          <ToolButton label="Check my page" onClick={() => void ask("")} disabled={phase === "thinking"}>
-            <Eye />
-          </ToolButton>
-          <ToolButton label="Undo" onClick={undo} disabled={!past.length}>
-            <Undo2 />
-          </ToolButton>
-          <ToolButton label="Clear page" onClick={() => commit([])} disabled={!marks.length} className="max-sm:hidden">
-            <Trash2 />
-          </ToolButton>
-        </nav>
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              aria-label={started ? "Type a reply" : "Type a question"}
+              placeholder={
+                started ? "Type a reply" : canListen ? "Or type a question" : "Voice isn't supported in this browser. Type a question"
+              }
+              className="neu-in h-12 min-w-0 flex-1 rounded-full px-5 text-base text-graphite placeholder:text-graphite-soft focus-visible:outline-none"
+            />
+            <button
+              type="button"
+              onClick={toggleMic}
+              disabled={phase === "thinking" || !canListen}
+              aria-label={
+                phase === "listening" ? "Stop and send" : phase === "speaking" ? "Interrupt and talk" : "Talk to the tutor"
+              }
+              aria-pressed={phase === "listening"}
+              className="relative grid size-12 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-on-primary neu-sm transition-[transform,background-color] duration-150 ease-out hover:bg-primary-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {phase === "listening" && <span className="listening-ring absolute inset-0 rounded-full border-2 border-primary" />}
+              {phase === "thinking" ? (
+                <Loader2 className="size-6 animate-spin motion-reduce:animate-none" />
+              ) : phase === "speaking" ? (
+                <AudioLines className="size-6" />
+              ) : (
+                <Mic className="size-6" />
+              )}
+            </button>
+          </form>
+        </div>
       </div>
     </main>
   );
@@ -375,13 +369,11 @@ function ToolButton({
   active,
   disabled,
   onClick,
-  className = "",
   children,
 }: {
   label: string;
   active?: boolean;
   disabled?: boolean;
-  className?: string;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -393,13 +385,17 @@ function ToolButton({
       aria-label={label}
       aria-pressed={active}
       title={label}
-      className={`grid size-11 cursor-pointer place-items-center rounded-full transition-colors duration-150 ease-out sm:size-12 [&_svg]:size-5 ${
-        active ? "bg-paper text-graphite" : "hover:bg-white/10"
-      } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${className}`}
+      className={`grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl transition-colors duration-150 ease-out [&_svg]:size-5 ${
+        active ? "neu-in text-primary" : "hover:text-primary"
+      } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent`}
     >
       {children}
     </button>
   );
+}
+
+function Divider() {
+  return <hr className="mx-2 border-graphite/10" />;
 }
 
 function LassoAsk({
@@ -426,7 +422,7 @@ function LassoAsk({
         e.preventDefault();
         if (question.trim()) onAsk(question.trim());
       }}
-      className="flex w-[min(22rem,calc(100vw-2rem))] items-center gap-1 rounded-2xl bg-paper-hi p-1.5 shadow-float outline-tutor focus-within:outline-2"
+      className="neu flex w-[min(22rem,calc(100vw-2rem))] items-center gap-1 rounded-2xl p-1.5 outline-primary focus-within:outline-2"
     >
       <input
         autoFocus
@@ -436,7 +432,7 @@ function LassoAsk({
         disabled={busy}
         aria-label="Your question about the circled part"
         placeholder="Ask about this part"
-        className="h-11 min-w-0 flex-1 bg-transparent px-3 text-base text-graphite placeholder:text-graphite-soft focus-visible:outline-none"
+        className="neu-in h-11 min-w-0 flex-1 rounded-xl px-3 text-base text-graphite placeholder:text-graphite-soft focus-visible:outline-none"
       />
       {canListen && (
         <button
@@ -445,7 +441,7 @@ function LassoAsk({
           disabled={busy}
           aria-label={listening ? "Stop and send" : "Ask out loud"}
           aria-pressed={listening}
-          className={`${iconButton} ${listening ? "bg-tutor text-white" : "text-graphite-soft hover:bg-graphite/5"}`}
+          className={`${iconButton} ${listening ? "bg-primary text-on-primary" : "text-graphite-soft hover:bg-graphite/5"}`}
         >
           <Mic />
         </button>
@@ -454,7 +450,7 @@ function LassoAsk({
         type="submit"
         disabled={busy || !question.trim()}
         aria-label="Ask"
-        className={`${iconButton} bg-tutor text-white hover:bg-tutor-deep`}
+        className={`${iconButton} bg-primary text-on-primary hover:bg-primary-deep`}
       >
         {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}
       </button>

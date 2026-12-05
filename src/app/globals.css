@@ -1,19 +1,67 @@
 @import "tailwindcss";
 
-/* Engineering computation paper: pale green sheet, graphite for the student, blue ink for the tutor. */
+/* Neumorphism: every surface is the page colour, raised by a light shadow on the top left and a dark
+   one on the bottom right, or pressed in with the same shadows inside. Coral for controls and the tutor.
+   Light by default; dark follows the system setting. */
 @theme {
-  --color-paper: #eef2e6;
-  --color-paper-hi: #f7f9f2;
-  --color-graphite: #1f2a24;
-  --color-graphite-soft: #4a5a50;
-  --color-tutor: #2e3bd1;
-  --color-tutor-deep: #2430b0;
-  --color-dock: #1b221e;
-  --color-dock-fg: #e6ece0;
-  --color-alert: #b3261e;
+  --color-paper: #e9eaee;
+  --color-graphite: #3b3f48;
+  --color-graphite-soft: #5f6570;
+  --color-ink: #3b3f48;
+  --color-primary: #e5434e;
+  --color-primary-deep: #cf3540;
+  --color-on-primary: #ffffff;
+  --color-tutor: #c4303b;
+  --color-alert: #b42318;
+  --color-shade: #c5c8cf;
+  --color-shine: #ffffff;
+  --color-grid: rgb(0 0 0 / 0.035);
+  --color-grid-major: rgb(0 0 0 / 0.065);
   --font-ui: var(--font-atkinson), system-ui, sans-serif;
   --font-hand: var(--font-shantell), "Comic Sans MS", cursive;
-  --shadow-float: 0 10px 30px -8px rgb(27 34 30 / 0.35), 0 2px 6px rgb(27 34 30 / 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-paper: #25272c;
+    --color-graphite: #e6e8ec;
+    --color-graphite-soft: #a3a8b2;
+    --color-ink: #e6e8ec;
+    --color-primary: #ff6b73;
+    --color-primary-deep: #f2555e;
+    --color-on-primary: #1d1f23;
+    --color-tutor: #ff8f95;
+    --color-alert: #fca5a5;
+    --color-shade: #18191d;
+    --color-shine: #32353c;
+    --color-grid: rgb(255 255 255 / 0.03);
+    --color-grid-major: rgb(255 255 255 / 0.055);
+  }
+}
+
+/* Raised: panels, notes, the tool bar. */
+@utility neu {
+  background: var(--color-paper);
+  border: 1px solid color-mix(in srgb, var(--color-shine) 55%, transparent);
+  box-shadow:
+    9px 9px 18px var(--color-shade),
+    -9px -9px 18px var(--color-shine);
+}
+
+/* Pressed in: text boxes and the active tool. */
+@utility neu-in {
+  background: var(--color-paper);
+  box-shadow:
+    inset 4px 4px 8px var(--color-shade),
+    inset -4px -4px 8px var(--color-shine);
+}
+
+/* Small raised controls, such as the mic button. */
+@utility neu-sm {
+  box-shadow:
+    4px 4px 10px var(--color-shade),
+    -4px -4px 10px var(--color-shine);
 }
 
 html,
@@ -28,17 +76,17 @@ body {
 }
 
 ::selection {
-  background: rgb(46 59 209 / 0.2);
+  background: color-mix(in srgb, var(--color-primary) 25%, transparent);
   color: var(--color-graphite);
 }
 
 input {
-  caret-color: var(--color-tutor);
+  caret-color: var(--color-primary);
 }
 
 /* Inputs set their own focus style. */
 :focus-visible:not(input) {
-  outline: 2px solid var(--color-tutor);
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 

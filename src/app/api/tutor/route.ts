@@ -73,7 +73,7 @@ ${JSON.stringify(changeForModel(change, view))}`,
   content.push({
     type: "text",
     text: [
-      `The first image is the page as the student sees it, ${width}×${height}px. Your ink is blue, theirs is dark grey.`,
+      `The first image is the page as the student sees it, ${width}×${height}px. Your ink is coral red; theirs is grey.`,
       focus &&
         "They circled part of the page with an orange dashed loop, and their question is about what's inside it. Answer about that part only, and put your marks right beside the loop, using the first image's coordinates.",
       `Student said: ${said || `(nothing; they want you to look at the ${focus ? "circled part" : "page"})`}`,

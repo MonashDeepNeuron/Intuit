@@ -31,13 +31,16 @@ export type BoardHandle = {
 };
 
 // Literal colours, not CSS vars: snapshots are rendered without the stylesheet.
-const GRAPHITE = "#1f2a24";
-const TUTOR = "#2e3bd1";
+// Theme colours come from CSS variables. Snapshots carry no stylesheet, so rasterize() copies their
+// current values onto the cloned SVG.
+const INK = "var(--color-ink)";
+const TUTOR = "var(--color-tutor)";
+const THEME_VARS = ["--color-ink", "--color-tutor"];
 const LASSO = "#d97a1e";
 const SNAPSHOT_MAX = 1024;
 // Lucide's "pencil" icon (ISC licence), filled white so it shows over ink. The hotspot (2, 22) is its tip.
 const PENCIL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="${GRAPHITE}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="#111113" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
 )}") 2 22, crosshair`;
 const CROP_MAX = 640;
 
@@ -63,6 +66,8 @@ const bounds = (pts: Pt[]) => {
 
 async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: number) {
   clone.querySelector("[data-grid]")?.remove();
+  const root = getComputedStyle(document.documentElement);
+  clone.setAttribute("style", THEME_VARS.map((v) => `${v}: ${root.getPropertyValue(v)}`).join("; "));
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   clone.setAttribute("viewBox", viewBox);
   clone.setAttribute("width", String(w));
@@ -76,7 +81,7 @@ async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: nu
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = root.getPropertyValue("--color-paper");
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
     return canvas.toDataURL("image/jpeg", 0.82).split(",")[1];
@@ -97,12 +102,12 @@ const MarkView = memo(function MarkView({ m }: { m: Mark }) {
       m.pts.map((p) => [p.x / m.s, p.y / m.s, p.p ?? 0.5]),
       { size: 3.4, thinning: 0.55, smoothing: 0.5, streamline: 0.45, simulatePressure: !pressure },
     );
-    return <path d={outlinePath(outline.map(([x, y]) => [x * m.s, y * m.s]))} fill={GRAPHITE} />;
+    return <path d={outlinePath(outline.map(([x, y]) => [x * m.s, y * m.s]))} style={{ fill: INK }} />;
   }
   const [p0, p1 = p0] = m.pts;
   if (!p0) return null;
-  const ink = { stroke: TUTOR, strokeWidth: 2.6 * m.s, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" } as const;
-  const anim = { className: "ink-in", pathLength: 1, style: { animationDelay: `${m.delay}ms` } };
+  const ink = { strokeWidth: 2.6 * m.s, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" } as const;
+  const anim = { className: "ink-in", pathLength: 1, style: { stroke: TUTOR, animationDelay: `${m.delay}ms` } };
   switch (m.kind) {
     case "text":
       return (
@@ -111,10 +116,9 @@ const MarkView = memo(function MarkView({ m }: { m: Mark }) {
           y={p0.y}
           dominantBaseline="hanging"
           fontSize={24 * m.s}
-          fill={TUTOR}
+          style={{ fill: TUTOR, animationDelay: `${m.delay}ms` }}
           fontFamily={`${hand.style.fontFamily}, cursive`}
           className="word-in"
-          style={{ animationDelay: `${m.delay}ms` }}
         >
           {m.text}
         </text>
@@ -368,7 +372,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
   const minor = 20 / level;
   const gridTransform = `translate(${view.x} ${view.y}) scale(${view.k})`;
 
-  // Pin the popover beside the lasso, above it when the dock would cover it.
+  // Pin the popover beside the lasso, above it when the conversation box would cover it.
   let popoverStyle: React.CSSProperties | undefined;
   if (lasso && popover) {
     const b = bounds(lasso);
@@ -376,9 +380,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     const right = b.x1 * view.k + view.x;
     const top = b.y0 * view.k + view.y;
     const bottom = b.y1 * view.k + view.y;
-    const below = bottom + 12 + 72 < size.h - 190;
+    const below = bottom + 12 + 72 < size.h - 120; // clear of the conversation box
     popoverStyle = {
-      left: Math.min(Math.max(avg(left, right) - 176, 16), Math.max(16, size.w - 368)),
+      left: Math.min(Math.max(avg(left, right) - 176, 88), Math.max(16, size.w - 368)), // 88: clear of the tool bar
       top: below ? bottom + 12 : Math.max(16, top - 12),
       transform: below || top - 12 < 88 ? undefined : "translateY(-100%)",
     };
@@ -401,13 +405,13 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
       >
         <defs>
           <pattern id="grid-minor" width={minor} height={minor} patternUnits="userSpaceOnUse" patternTransform={gridTransform}>
-            <path d={`M${minor} 0H0V${minor}`} fill="none" stroke="rgb(84 130 94 / 0.13)" strokeWidth={1 / view.k} />
+            <path d={`M${minor} 0H0V${minor}`} fill="none" style={{ stroke: "var(--color-grid)" }} strokeWidth={1 / view.k} />
           </pattern>
           <pattern id="grid-major" width={minor * 5} height={minor * 5} patternUnits="userSpaceOnUse" patternTransform={gridTransform}>
-            <path d={`M${minor * 5} 0H0V${minor * 5}`} fill="none" stroke="rgb(84 130 94 / 0.3)" strokeWidth={1.2 / view.k} />
+            <path d={`M${minor * 5} 0H0V${minor * 5}`} fill="none" style={{ stroke: "var(--color-grid-major)" }} strokeWidth={1.2 / view.k} />
           </pattern>
           <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M1 1L9 5L1 9" fill="none" stroke={TUTOR} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M1 1L9 5L1 9" fill="none" style={{ stroke: TUTOR }} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
           </marker>
         </defs>
         <g data-grid>
@@ -444,7 +448,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
             <span className="absolute size-2.5 -translate-1/2 rounded-full bg-tutor" />
             <div
               role="note"
-              className={`pointer-events-auto absolute top-0 flex w-max max-w-72 -translate-y-1/2 items-start gap-1 rounded-2xl bg-paper-hi/95 py-2 pl-4 pr-1 text-base leading-snug text-tutor text-pretty shadow-float ${right ? "left-3" : "right-3"}`}
+              className={`neu pointer-events-auto absolute top-0 flex w-max max-w-72 -translate-y-1/2 items-start gap-1 rounded-2xl py-2 pl-4 pr-1 text-base leading-snug text-tutor text-pretty ${right ? "left-3" : "right-3"}`}
             >
               <p className="py-1">{m.text}</p>
               <button
@@ -466,7 +470,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
         </div>
       )}
 
-      <div className="absolute left-4 top-[max(3.25rem,calc(env(safe-area-inset-top)+2.25rem))] flex items-center text-graphite-soft">
+      <div className="neu absolute left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center rounded-full p-1 text-graphite-soft">
         <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Zoom out" title="Zoom out" className={zoomButton}>
           <Minus />
         </button>
