@@ -68,12 +68,17 @@ is already under the ink, and Backspace on a focused button no longer deletes th
   collapse). The list and the open file share it.
 - The context ring's ring and label were out of line in the owner's browser: the svg was absolutely
   placed with no width. They now share one centred grid cell with fixed sizes.
+- The owner then asked for the panel to be attached to the right edge (not floating) and to slide in and
+  out. Both done. The owner approved stage 2 and cleared stage 3 to start (2026-12-05).
 
 **Deferred small issues**
 1. (From stage 1, issue 5) Past 40k the ring stays at 100%, and its parts count the 200-turn history, not
    the fitted one.
 2. Files can't be removed from the list (as the spec says). A long list just scrolls.
-3. The file window always opens at the top, fitted to its width; it doesn't remember its zoom between opens.
+3. An open file always starts at the top, fitted to the panel's width; it doesn't remember its zoom
+   between opens (collapsing the panel does keep it).
+4. The lasso box and tutor notes are placed against the whole screen width, so near the right edge they
+   can sit under the open Files panel.
 
 ### 2026-12-05: fresh start, new look, stage 1
 
@@ -106,7 +111,7 @@ The "What do you want to learn?" greeting was removed.
 | Undo | Button or Ctrl/⌘+Z (text boxes keep their own undo). Up to 50 steps |
 | Hold Space | Lasso while held; releasing brings back the previous tool. Ignored while typing |
 | Context ring (top right) | How full the next question is, out of 40,000 tokens; coral over 80%. Tap for the parts (instructions, conversation, page picture, close-up, changes), changes since the tutor last looked, and spend. Recounts 1.5 s after the page settles, after each reply, and when a part is circled. Shows "–" when counting fails |
-| Files button | Round button under the ring. Stage 2 turned it into the Files column |
+| Files button | Round button under the ring. Stage 2 turned it into the Files panel |
 | Conversation | The tutor gets the page's whole conversation: the newest 200 turns, with the oldest exchanges dropped to fit 40,000 tokens. If counting fails, the question still goes, trimmed by a rough estimate |
 
 **Checks done**
@@ -137,7 +142,7 @@ The "What do you want to learn?" greeting was removed.
 |---|---|
 | `src/app/page.tsx` | The screen. Holds pages (`Record<string, Page>`, current id `"main"`), tool, voice, asking, context counting, files, and the Space-lasso key |
 | `src/components/board.tsx` | The canvas: picture selection frame, lasso, tutor notes, snapshots (`rasterize`), the grid and the zoom button. `BoardHandle.toWorld` turns a drop point into page space |
-| `src/components/use-canvas.tsx` | Gestures shared by the canvas and the file window: wheel and pinch zoom, panning, drawing, highlighting, erasing, the text box. The canvas adds picture editing and the lasso through `claim` |
+| `src/components/use-canvas.tsx` | Gestures shared by the canvas and an open file: wheel and pinch zoom, panning, drawing, highlighting, erasing, the text box. The canvas adds picture editing and the lasso through `claim` |
 | `src/components/marks.tsx` | Drawing marks as SVG (`MarkView`, `MarkLayers`) and the text box (`TextDraft`) |
 | `src/components/files-panel.tsx` | The Files panel: the list, or the open file. Rows drag with the `application/x-intuit-file` type. `PANEL_W` is its width |
 | `src/components/file-view.tsx` | An open file: pages stacked 1000 units wide, its marks, its own undo |

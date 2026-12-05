@@ -4,12 +4,17 @@ Read this first, then `documentation.md` (what exists and where), then the desig
 
 ## Where things stand
 
-- Repo `~/deepneuron/edtech` (Intuit), branch **`glass-ui`**, with stages 1 and 2 complete and reviewed. It
+- Repo `~/deepneuron/edtech` (Intuit), branch **`glass-ui`**, with stages 1 and 2 complete, reviewed, and
+  approved by the owner. It
   is not merged into `main` and not pushed. Ask the owner before merging, pushing, or opening a pull request.
 - Look: neumorphism, light and dark, following the system setting. Keep it.
 - Web and desktop first. The owner has no tablet or pen.
 - Ignore the spec's "Limits" section (owner's instruction).
-- The owner has not yet tried stage 2. Get their feedback on it before starting stage 3.
+- Stage 2 changed after owner feedback: files live in a panel attached to the right edge, full height,
+  about a quarter of the screen wide, that slides in and out. The list and the open file share it
+  (`files-panel.tsx`, `file-view.tsx`). The owner cleared stage 3 to start.
+- The owner gives visual feedback with annotated screenshots. Check layout changes in real browser
+  screenshots in both themes: headless Chrome once hid a layout bug the owner saw (the context ring).
 
 ## The task: stage 3
 
@@ -36,6 +41,8 @@ Where the code is ready for it:
   `Page` already has its own files.
 - The Files panel reads `page.files` of the current page and shows the list or the open file. Go back to
   the list when the page changes.
+- While the Files panel is open (`filesOpen`) the ring and the conversation box move left of it
+  (`PANEL_W`, `SLIDE`). A breadcrumb at the top left is clear of it.
 - Lasso is a `claim` in `board.tsx` (`useCanvas` in `use-canvas.tsx`). A node link needs a tap-versus-drag
   test there: a tap opens it, a drag starting on it still writes.
 - `view` lives inside `useCanvas`. The spec wants a view per page, so lift it or key the board by page.
@@ -54,7 +61,7 @@ Where the code is ready for it:
 - Lint forbids reading or writing refs during render. Sync refs in an effect. To reset state when a prop
   changes, use the "previous value in state" pattern (see `selectTool` in `board.tsx`).
 - Never run `git checkout -- .` or `git stash` as part of a test trick.
-- Browser checks: a Chrome DevTools helper (`cdp.mjs`, `walk.mjs`, `regress.mjs`) in the session
+- Browser checks: a Chrome DevTools helper (`cdp.mjs`, `walk.mjs`, `regress.mjs`, `collapse.mjs`) in the session
   scratchpad, which may be gone. Rebuild one if needed: headless Chrome, `Input.dispatchMouseEvent` for
   strokes, `Emulation.setEmulatedMedia` for dark mode, `form.requestSubmit()` to submit. Drops and paste
   can be tested by dispatching `DragEvent`/`ClipboardEvent` with a `new DataTransfer()`.
