@@ -1,16 +1,17 @@
 "use client";
 
-import { ArrowUp, AudioLines, Eraser, Eye, FileUp, Hand, Highlighter, Type, LassoSelect, Loader2, Mic, MousePointer2, PenLine, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUp, AudioLines, FileUp, Loader2, Mic, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle, type Mark, type Pt, type Tool } from "@/components/board";
-import { type Change, diffStrokes, studentMarks } from "@/lib/changes";
+import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
+import { ToolBar, ToolButton } from "@/components/tool-bar";
+import { diffStrokes, studentMarks } from "@/lib/changes";
 import { filesToPictures, placePictures } from "@/lib/import";
 import { newPage, type Page, undo as undoPage, withMarks } from "@/lib/pages";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
 import type { TutorReply } from "./api/tutor/route";
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
-type Spend = { turnUsd: number; spentUsd: number; capUsd: number; model: string };
 // Post the change once the pen has rested this long, so a word in progress is not posted letter by letter.
 const SETTLE_MS = 1500;
 
@@ -50,7 +51,8 @@ export default function Home() {
   const [lasso, setLasso] = useState<Pt[] | null>(null);
   const recognizer = useRef<ReturnType<typeof createRecognizer>>(null);
   const heard = useRef("");
-  const [pending, setPending] = useState<Change | null>(null);
+  const [count, setCount] = useState<ContextCount | null | "error">(null);
+  const countSeq = useRef(0);
 
   const [started, setStarted] = useState(false);
   const commit = (next: Mark[]) => updatePage(currentId, (p) => withMarks(p, next));
@@ -95,7 +97,6 @@ export default function Home() {
   async function syncChange() {
     const { seen, marks } = current();
     const change = diffStrokes(seen, marks);
-    setPending(change);
     // A failed post loses nothing: the change is recomputed from the strokes on the next sync.
     await fetch("/api/changes", {
       method: "POST",
@@ -103,10 +104,28 @@ export default function Home() {
       body: JSON.stringify({ change }),
     }).catch(() => {});
   }
+  // Counts what the next question would use, for the context ring. Free: no model call. Only the
+  // latest count is kept, so a slow one can't overwrite a newer one.
+  async function recount() {
+    const seq = ++countSeq.current;
+    try {
+      const snap = await board.current!.snapshot(lasso);
+      const res = await fetch("/api/context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ said: "", image: snap.image, focus: snap.focus, width: snap.width, height: snap.height, view: snap.view, history: current().turns }),
+      });
+      const data = (await res.json()) as ContextCount;
+      if (seq === countSeq.current) setCount(res.ok ? data : "error");
+    } catch {
+      if (seq === countSeq.current) setCount("error");
+    }
+  }
+  // Recount once the page settles, after each reply (turns change) and when a part is circled.
   useEffect(() => {
-    const t = setTimeout(() => void syncChange(), SETTLE_MS);
+    const t = setTimeout(() => void syncChange().then(recount), SETTLE_MS);
     return () => clearTimeout(t);
-  }, [page.marks]); // eslint-disable-line react-hooks/exhaustive-deps -- syncChange only reads refs
+  }, [page.marks, page.turns, lasso]); // eslint-disable-line react-hooks/exhaustive-deps -- syncChange and recount only read refs and the lasso
 
   async function ask(said: string) {
     unlockSpeech();
@@ -227,81 +246,45 @@ export default function Home() {
       />
 
 
-      <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-end gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] max-sm:pt-16">
-        {spend && (
-          <p
-            className="neu pointer-events-auto rounded-full px-4 py-2 text-xs text-graphite-soft tabular-nums"
-            title={`Model: ${spend.model}. Budget resets when the server restarts.`}
+      <div className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] flex flex-col items-center gap-4">
+        <ContextRing count={count} spend={spend} />
+        <div className="neu rounded-full p-1 text-graphite">
+          <ToolButton
+            label="Add images or PDFs. You can also paste or drop them on the page"
+            onClick={() => fileInput.current!.click()}
+            disabled={importing}
           >
-            Last reply ${spend.turnUsd.toFixed(3)} · ${spend.spentUsd.toFixed(2)} of ${spend.capUsd.toFixed(2)} demo budget
-          </p>
-        )}
-      </header>
-
-      <nav
-        aria-label="Tools"
-        className="neu absolute left-4 top-1/2 flex max-h-[calc(100dvh-10rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-3xl p-1.5 text-graphite"
-      >
-        <ToolButton label="Select" active={tool === "select"} onClick={() => setTool("select")}>
-          <MousePointer2 />
-        </ToolButton>
-        <ToolButton label="Pen" active={tool === "pen"} onClick={() => setTool("pen")}>
-          <PenLine />
-        </ToolButton>
-        <ToolButton label="Highlighter" active={tool === "highlighter"} onClick={() => setTool("highlighter")}>
-          <Highlighter />
-        </ToolButton>
-        <ToolButton label="Text" active={tool === "text"} onClick={() => setTool("text")}>
-          <Type />
-        </ToolButton>
-        <ToolButton label="Eraser" active={tool === "eraser"} onClick={() => setTool("eraser")}>
-          <Eraser />
-        </ToolButton>
-        <ToolButton label="Lasso a part to ask about" active={tool === "lasso"} onClick={() => setTool("lasso")}>
-          <LassoSelect />
-        </ToolButton>
-        <ToolButton label="Move around" active={tool === "hand"} onClick={() => setTool("hand")}>
-          <Hand />
-        </ToolButton>
-        <Divider />
-        <ToolButton label="Check my page" onClick={() => void ask("")} disabled={phase === "thinking"}>
-          <Eye />
-        </ToolButton>
-        <Divider />
-        <ToolButton label="Undo" onClick={undo} disabled={!page.past.length}>
-          <Undo2 />
-        </ToolButton>
-        <ToolButton label="Clear page" onClick={() => commit([])} disabled={!page.marks.length}>
-          <Trash2 />
-        </ToolButton>
-      </nav>
-
-      <div className="neu absolute right-4 top-1/2 -translate-y-1/2 rounded-full p-1 text-graphite">
-        <ToolButton
-          label="Add images or PDFs. You can also paste or drop them on the page"
-          onClick={() => fileInput.current!.click()}
-          disabled={importing}
-        >
-          <FileUp />
-        </ToolButton>
-        <input
-          ref={fileInput}
-          type="file"
-          accept="image/*,application/pdf,.pdf"
-          multiple
-          hidden
-          onChange={(e) => {
-            void addFiles([...(e.target.files ?? [])]);
-            e.target.value = ""; // so choosing the same file again still fires
-          }}
-        />
+            <FileUp />
+          </ToolButton>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*,application/pdf,.pdf"
+            multiple
+            hidden
+            onChange={(e) => {
+              void addFiles([...(e.target.files ?? [])]);
+              e.target.value = ""; // so choosing the same file again still fires
+            }}
+          />
+        </div>
       </div>
+
+      <ToolBar
+        tool={tool}
+        onTool={setTool}
+        onCheck={() => void ask("")}
+        checking={phase === "thinking"}
+        onUndo={undo}
+        canUndo={page.past.length > 0}
+        onClear={() => commit([])}
+        canClear={page.marks.length > 0}
+      />
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <p aria-live="polite" className="flex items-center gap-2 text-sm font-bold text-graphite-soft empty:hidden">
           {phase !== "idle" && <span className="size-2 rounded-full bg-primary" />}
-          {STATUS[phase] ||
-            (importing ? "Adding files" : pending && <span className="tabular-nums">{pendingLabel(pending)}</span>)}
+          {STATUS[phase] || (importing ? "Adding files" : "")}
         </p>
         <div className="flex w-full max-w-2xl flex-col gap-2">
           {error ? (
@@ -368,49 +351,6 @@ export default function Home() {
       </div>
     </main>
   );
-}
-
-// "2 new strokes, 1 erased · sent with your next question", leaving out whichever count is zero.
-function pendingLabel({ added, erased }: Change) {
-  const noun = (n: number) => (n === 1 ? "stroke" : "strokes");
-  const parts = [];
-  if (added.length) parts.push(`${added.length} new ${noun(added.length)}`);
-  if (erased.length) parts.push(`${erased.length} ${added.length ? "" : `${noun(erased.length)} `}erased`);
-  return `${parts.join(", ")} · sent with your next question`;
-}
-
-function ToolButton({
-  label,
-  active,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={`grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl transition-colors duration-150 ease-out [&_svg]:size-5 ${
-        active ? "neu-in text-primary" : "hover:text-primary"
-      } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Divider() {
-  return <hr className="mx-2 border-graphite/10" />;
 }
 
 function LassoAsk({

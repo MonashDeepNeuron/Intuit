@@ -4,7 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { type Change, changeForModel } from "./changes";
-import type { Turn } from "./pages";
+import type { TutorBody } from "./tutor-body";
 import { TEACHING_FLOW } from "./teaching";
 
 export const MODEL = process.env.TUTOR_MODEL ?? "claude-opus-5-5";
@@ -29,23 +29,7 @@ export const REQUEST_BASE = {
   output_config: { effort: "low" as const, format: zodOutputFormat(Reply) },
 };
 
-export type TutorBody = {
-  said: string;
-  image: string;
-  focus?: string;
-  width: number;
-  height: number;
-  view: { k: number; x: number; y: number };
-  history: Turn[];
-};
-
-// A plain-language problem with the body, or null when it's usable.
-export function bodyProblem(b: Partial<TutorBody> | null): string | null {
-  if (!b || typeof b.image !== "string" || !Array.isArray(b.history)) return "Missing page snapshot.";
-  if (![b.view?.k, b.view?.x, b.view?.y].every(Number.isFinite)) return "Missing page view.";
-  if (b.image.length + (b.focus?.length ?? 0) > 3_000_000) return "The page snapshot is too large.";
-  return null;
-}
+export { MAX_TURNS, type TutorBody, bodyProblem } from "./tutor-body";
 
 // Which parts of the question to include. Leaving parts out is how /api/context measures each one.
 type Include = { page: boolean; closeup: boolean; changes: boolean };
