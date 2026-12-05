@@ -1,8 +1,9 @@
 "use client";
 
 import { getStroke } from "perfect-freehand";
-import { Minus, Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { erasedBy } from "@/lib/erase";
 import { hand } from "@/lib/fonts";
 
 export type Pt = { x: number; y: number; p?: number };
@@ -170,9 +171,6 @@ const zoomAt = (v: View, k: number, sx: number, sy: number): View => ({
   x: sx - ((sx - v.x) * k) / v.k,
   y: sy - ((sy - v.y) * k) / v.k,
 });
-const ZOOM_STEP = 1.25;
-const zoomButton =
-  "grid size-8 cursor-pointer place-items-center rounded-full transition-colors duration-150 hover:bg-graphite/5 [&_svg]:size-4";
 // A million-fold range. Past this, browser SVG precision (float32) starts to wobble.
 const clampK = (k: number) => Math.min(1e3, Math.max(1e-3, k));
 const zoomLabel = (k: number) => (k >= 0.1 ? `${Math.round(k * 100).toLocaleString()}%` : `${(k * 100).toPrecision(2)}%`);
@@ -257,10 +255,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = svg.getBoundingClientRect();
-      setView((v) => {
-        if (!e.ctrlKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
-        return zoomAt(v, clampK(v.k * Math.exp(-e.deltaY * 0.01)), e.clientX - r.left, e.clientY - r.top);
-      });
+      // The wheel zooms around the pointer. A trackpad pinch arrives as ctrl+wheel with small steps.
+      const rate = e.ctrlKey ? 0.01 : 0.0015;
+      setView((v) => zoomAt(v, clampK(v.k * Math.exp(-e.deltaY * rate)), e.clientX - r.left, e.clientY - r.top));
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     return () => {
@@ -273,12 +270,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     const s = g.current;
     const radius = 14 / viewRef.current.k;
     const current = s.erased ?? marksRef.current;
-    const hit = (m: Mark) => {
-      if (m.kind !== "image") return m.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < radius);
-      const b = bounds(m.pts); // an image is erased anywhere inside it, not only at its corners
-      return p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
-    };
-    const kept = current.filter((m) => !hit(m));
+    const hit = new Set(erasedBy(current, p, radius));
+    const kept = current.filter((m) => !hit.has(m.id));
     if (kept.length !== current.length) {
       s.erased = kept;
       onCommit(kept);
@@ -470,23 +463,15 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
         </div>
       )}
 
-      <div className="neu absolute left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center rounded-full p-1 text-graphite-soft">
-        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Zoom out" title="Zoom out" className={zoomButton}>
-          <Minus />
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomBy(1 / view.k)}
-          aria-label={`Zoom ${zoomLabel(view.k)}. Reset to 100%`}
-          title="Reset zoom"
-          className="h-8 min-w-14 cursor-pointer rounded-full px-2 text-xs font-bold tabular-nums transition-colors duration-150 hover:bg-graphite/5"
-        >
-          {zoomLabel(view.k)}
-        </button>
-        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} aria-label="Zoom in" title="Zoom in" className={zoomButton}>
-          <Plus />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => zoomBy(1 / view.k)}
+        aria-label={`Zoom ${zoomLabel(view.k)}. Reset to 100%`}
+        title="Reset zoom to 100%"
+        className="neu absolute left-4 top-[max(1rem,env(safe-area-inset-top))] h-11 min-w-16 cursor-pointer rounded-full px-4 text-sm font-bold text-graphite-soft tabular-nums transition-colors duration-150 hover:text-primary"
+      >
+        {zoomLabel(view.k)}
+      </button>
     </>
   );
 });
