@@ -1,28 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
+import { CAP_USD, budgetMessage, charge, overBudget, spent } from "@/lib/spend";
 import { MODEL, REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
 export type { TutorReply } from "@/lib/tutor-request";
 
-// USD per million tokens [input, output]; thinking tokens bill as output.
-const PRICES: Record<string, [number, number]> = {
-  "claude-opus-5-5": [4, 20],
-  "claude-sonnet-5-5": [2, 10],
-  "claude-haiku-5-5": [0.1, 0.5],
-};
-const CAP_USD = Number(process.env.TUTOR_BUDGET_USD ?? 2);
-let spentUsd = 0; // per server process, resets on restart
-
 const client = new Anthropic();
 
 export async function POST(req: Request) {
-  if (spentUsd >= CAP_USD) {
-    return Response.json(
-      { error: `The $${CAP_USD.toFixed(2)} demo budget is used up. Restart the server or raise TUTOR_BUDGET_USD.` },
-      { status: 402 },
-    );
-  }
+  if (overBudget()) return Response.json({ error: budgetMessage() }, { status: 402 }); // resets when the server restarts
   const raw = (await req.json().catch(() => null)) as TutorBody | null;
   const problem = bodyProblem(raw);
   if (problem) return Response.json({ error: problem }, { status: 400 });
@@ -47,10 +34,8 @@ export async function POST(req: Request) {
       messages: buildTutorMessages({ ...tutorBody, history: fit.turns }, change),
     });
 
-    const [pin, pout] = PRICES[MODEL] ?? PRICES["claude-opus-5-5"];
-    const turnUsd = (res.usage.input_tokens * pin + res.usage.output_tokens * pout) / 1e6;
-    spentUsd += turnUsd;
-    const spend = { turnUsd, spentUsd, capUsd: CAP_USD, model: MODEL };
+    const turnUsd = charge(MODEL, res.usage);
+    const spend = { turnUsd, spentUsd: spent(), capUsd: CAP_USD, model: MODEL };
 
     if (res.stop_reason === "refusal" || !res.parsed_output) {
       return Response.json({ say: "Sorry, I couldn't work that one out. Could you say it another way?", draw: [], spend });

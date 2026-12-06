@@ -11,7 +11,8 @@ import { diffStrokes, studentMarks } from "@/lib/changes";
 import { placePictures, readFiles } from "@/lib/import";
 import type { Mark, Pt, Tool } from "@/lib/marks";
 import { ROOT, loopStrokes, path, withNode } from "@/lib/nodes";
-import { newFile, newPage, type Page, undo as undoPage, undoFile, withFileMarks, withFiles, withMarks } from "@/lib/pages";
+import { notesStale, writtenFrom } from "@/lib/notes";
+import { newFile, newPage, type Notes, type Page, undo as undoPage, undoFile, withFileMarks, withFiles, withMarks } from "@/lib/pages";
 import { recentTurns } from "@/lib/tutor-body";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
 import type { TutorReply } from "./api/tutor/route";
@@ -116,9 +117,34 @@ export default function Home() {
     updatePage(currentRef.current, (p) => (file ? undoFile(p, file) : undoPage(p)));
   };
 
+  // Page notes, written by Claude in the background, are what the tutor on other pages knows about a page.
+  // The snapshot is taken at once, so call this while the page is on screen.
+  async function postNotes(body: object) {
+    const res = await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.ok ? ((await res.json()) as { notes: Notes }).notes : null;
+  }
+  async function refreshNotes(id: string) {
+    const p = pagesRef.current[id];
+    if (!p || id !== currentRef.current || !notesStale(p)) return;
+    const from = writtenFrom(p);
+    try {
+      const snap = await board.current!.snapshot(null);
+      const notes = await postNotes({
+        image: snap.image,
+        title: p.parent ? (p.notes?.title ?? null) : null,
+        parentTitle: p.parent ? (pagesRef.current[p.parent]?.notes?.title ?? null) : null,
+        history: recentTurns(p.turns).slice(-40),
+      });
+      if (notes) updatePage(id, (q) => ({ ...q, notes, notesFor: from }));
+    } catch {
+      // Notes are a nicety: the next change or visit tries again.
+    }
+  }
+
   // Opens another page of the tree. The lasso, the open file and any reply on screen belong to the page left.
   function goTo(id: string) {
     if (id === currentRef.current || !pagesRef.current[id]) return;
+    void refreshNotes(currentRef.current); // snapshots the page being left before it goes
     currentRef.current = id;
     setCurrentId(id);
     setLasso(null);
@@ -133,9 +159,15 @@ export default function Home() {
     if (!nodeIds.length) return;
     const id = crypto.randomUUID();
     const parent = currentRef.current;
+    // The node's title is its handwriting, read from a close-up of the loop.
+    const closeup = board.current!.snapshot(lasso);
     pagesRef.current = { ...pagesRef.current, [id]: newPage(id, parent) };
     commit(withNode(current().marks, nodeIds, id));
     setLasso(null);
+    void closeup
+      .then((snap) => (snap.focus ? postNotes({ image: snap.focus, titleOnly: true, title: null, parentTitle: null, history: [] }) : null))
+      .then((notes) => notes && updatePage(id, (p) => ({ ...p, notes: p.notes ?? { title: notes.title, line: "", summary: "" } })))
+      .catch(() => {});
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -276,6 +308,7 @@ export default function Home() {
         setLasso(null);
         setCaption({ who: "tutor", text: data.say, pinned: !!data.about });
       }
+      setTimeout(() => void refreshNotes(id), 800); // once the reply's marks are drawn
       setPhase("speaking");
       speak(data.say, () => setPhase((p) => (p === "speaking" ? "idle" : p)));
     } catch (e) {
