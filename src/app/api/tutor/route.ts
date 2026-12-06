@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
 import { CAP_USD, budgetMessage, charge, overBudget, spent } from "@/lib/spend";
+import { replyFrom } from "@/lib/reply";
 import { readNotes } from "@/lib/tree-context";
 import { MODEL, READ_NOTES, REQUEST_BASE, type TutorBody, type TutorReply, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
@@ -14,9 +15,6 @@ const MAX_ROUNDS = 6;
 
 const client = new Anthropic();
 
-// An assistant turn sent back to continue it: text blocks lose the parsed copy the SDK adds.
-const resend = (content: Anthropic.ContentBlock[]): Anthropic.ContentBlockParam[] =>
-  content.map((b) => (b.type === "text" ? { type: "text", text: b.text } : (b as Anthropic.ContentBlockParam)));
 
 export async function POST(req: Request) {
   if (overBudget()) return Response.json({ error: budgetMessage() }, { status: 402 }); // resets when the server restarts
@@ -50,7 +48,8 @@ export async function POST(req: Request) {
       // Stop between rounds once the cap is reached. Searches are capped by the API across all rounds of
       // one answer (max_uses counts the whole turn), so MAX_SEARCHES holds without counting here.
       if (round > 0 && overBudget()) break;
-      const res = await client.messages.parse({ ...REQUEST_BASE, max_tokens: 3000, messages });
+      // create, not parse: parse fails on any text block that isn't JSON, which a tool round can leave.
+      const res = await client.messages.create({ ...REQUEST_BASE, max_tokens: 3000, messages });
       const searches = res.usage.server_tool_use?.web_search_requests ?? 0;
       looked.searches += searches;
       turnUsd += charge(MODEL, res.usage, searches);
@@ -64,15 +63,15 @@ export async function POST(req: Request) {
           if (id) looked.pages.push(tree.find((n) => n.id === id)?.title ?? id);
           return [{ type: "tool_result", tool_use_id: b.id, content: b.name === READ_NOTES ? readNotes(tree, id) : "Unknown tool." }];
         });
-        messages = [...messages, { role: "assistant", content: resend(res.content) }, { role: "user", content: results }];
+        messages = [...messages, { role: "assistant", content: res.content }, { role: "user", content: results }];
         continue;
       }
       if (res.stop_reason === "pause_turn") {
-        messages = [...messages, { role: "assistant", content: resend(res.content) }]; // a long search: carry on
+        messages = [...messages, { role: "assistant", content: res.content }]; // a long search: carry on
         continue;
       }
       refused = res.stop_reason === "refusal";
-      reply = res.parsed_output;
+      reply = replyFrom(res.content);
       break;
     }
     const spend = { turnUsd, spentUsd: spent(), capUsd: CAP_USD, model: MODEL, looked };

@@ -152,6 +152,7 @@ export default function Home() {
     setOpenFileId(null);
     setCaption(null);
     setError("");
+    countSeq.current++; // a count still running belongs to the page left
     setCount(null);
   }
   // The pen strokes wholly inside the lasso become a node: a link to a new blank page under this one.
@@ -245,6 +246,10 @@ export default function Home() {
   // latest count is kept, so a slow one can't overwrite a newer one.
   async function recount() {
     const seq = ++countSeq.current;
+    // Everything is read from the page now on screen before any wait: the student may change page meanwhile.
+    const pageId = currentRef.current;
+    const history = recentTurns(current().turns);
+    const tree = treeNow();
     try {
       const snap = await board.current!.snapshot(lasso);
       const res = await fetch("/api/context", {
@@ -257,9 +262,9 @@ export default function Home() {
           width: snap.width,
           height: snap.height,
           view: snap.view,
-          history: recentTurns(current().turns),
-          pageId: currentRef.current,
-          tree: treeNow(),
+          history,
+          pageId,
+          tree,
         }),
       });
       const data = (await res.json()) as ContextCount;
@@ -281,11 +286,18 @@ export default function Home() {
     setStarted(true);
     setPhase("thinking");
     setCaption(said ? { who: "you", text: said } : null);
+    // The question is about the page on screen now. Read it, and start its snapshot (which copies the page at
+    // once), before any wait: the student may change page while this runs, and the answer lands here.
     const id = currentRef.current;
+    const asked = current();
+    const looked = studentMarks(asked.marks);
+    const history = recentTurns(asked.turns);
+    const tree = treeNow();
+    const snapping = board.current!.snapshot(lasso);
+    snapping.catch(() => {}); // a failure is reported where it is awaited
     try {
       await syncChange(id); // include strokes from the last moments, before the settle timer fires
-      const looked = studentMarks(current().marks);
-      const snap = await board.current!.snapshot(lasso);
+      const snap = await snapping;
       const res = await fetch("/api/tutor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -296,9 +308,9 @@ export default function Home() {
           width: snap.width,
           height: snap.height,
           view: snap.view,
-          history: recentTurns(current().turns),
+          history,
           pageId: id,
-          tree: treeNow(),
+          tree,
         }),
       });
       const data = (await res.json()) as TutorReply & { spend: Spend; error?: string };

@@ -28,6 +28,55 @@ working but not extended.
 
 ## History
 
+### 2026-12-06: stage 3, nodes and connected knowledge
+
+**Design and plan**
+- Short design: `docs/superpowers/specs/2026-12-06-stage-3-nodes-design.md`.
+- Plan: `docs/superpowers/plans/2026-12-06-stage-3-nodes.md`.
+
+**Built on branch `glass-ui`** (not merged or pushed yet):
+
+| Feature | Behaviour |
+|---|---|
+| Make a node | Lasso handwriting, then the square-plus button in the lasso box. Only pen strokes wholly inside the loop that aren't in a node yet are used; the button is greyed out when there are none |
+| Node link | The writing stays put with a coral underline, and shades on hover. A tap opens its page (with any tool but Eraser and Lasso); a drag starting on it still writes or pans |
+| Node pages | Each node has its own blank page with its own undo, conversation, files and zoom/pan, kept between visits. Nodes made on a node page are its children (a tree) |
+| Breadcrumb | Top left after the zoom %: "Main", then each node's handwriting drawn small. Tap a crumb to go back. Hidden on the main page. Changing page closes the lasso and any open file and clears the reply caption |
+| Erasing | A node's writing is one item: erasing any stroke removes all of it, and its page (and the pages under it) disappear. Undo brings everything back, because pages are never deleted, only hidden while their writing is gone |
+| Page notes | Claude Haiku 5.5 writes each page's notes (title, one line, summary) in the background: after each tutor reply, and when leaving a page that changed. A new node's title is read from its handwriting |
+| Connected knowledge | The tutor always gets the path and the notes of the pages above the current one, plus an index of every other page, which it can read with a `read_notes` tool. It can search the web (`web_search_20260209`, at most 3 searches, $0.01 each) when no page covers what it needs. Sources show as links under the reply |
+| Context ring | New "Connected pages" part. The panel says what the last answer read and searched |
+
+**Checks done**
+- 60 unit tests pass. Typegen, type check, lint and build are clean.
+- Walkthrough in headless Chrome in both themes: make a node, drag on it (writes), tap it (opens), make a grandchild,
+  breadcrumb back, zoom kept per page, erase and undo, Eraser tap doesn't open. Stage 1 and 2 walkthroughs pass again.
+- Real questions: on a child page the tutor used the parent's notes ("on your first page, legs 3 and 4 gave 5");
+  asked about history, it searched once and listed three sources. That answer cost $0.10; ordinary ones $0.02–0.03.
+
+**Security review** (automated, after the tutor commit): the per-page change store is now bounded (500 pages,
+cleared changes dropped), and the tutor loop stops between rounds once the spend cap is reached. The search cap is
+enforced by the API across the rounds of one answer.
+
+**Review** (fresh reviewer on the whole branch): no critical issues, three important ones, all fixed and checked:
+- A question asked just before changing page could carry the new page's picture and conversation. `ask` now reads
+  its page and starts the snapshot before any wait (browser race test).
+- "A pen has been used, so a finger pans" was forgotten on every page change. It now lasts the session (browser
+  test with an emulated pen and finger).
+- The tutor loop read replies with the SDK's `parse`, which fails on any non-JSON text a tool round can leave, losing
+  a paid answer. It now reads the last text block (`src/lib/reply.ts`, tested). Checked with a real `read_notes` round.
+
+**Deferred small issues**
+1. A tutor reply that lands on a page already left refreshes that page's notes only on its next visit.
+2. Hitting the spend cap partway through an answer shows "couldn't work that one out" instead of the budget message.
+3. If the student writes on a new node's page before its title comes back, the title may be Haiku's guess rather than
+   the handwriting.
+4. The hover shade covers the node's whole box, but a tap only opens within 10px of a stroke (not inside an "o").
+5. With the Text tool, tapping a node while a text box is open drops the typed text.
+6. With Select, pressing a picture that overlaps a node both selects the picture and opens the node.
+7. `pageId` isn't checked on the server (harmless today).
+8. Undoing "Make a node" after writing on its page hides that page; there is no redo.
+
 ### 2026-12-05: stage 2, files
 
 **Design and plan**
@@ -140,24 +189,29 @@ The "What do you want to learn?" greeting was removed.
 
 | Path | What it does |
 |---|---|
-| `src/app/page.tsx` | The screen. Holds pages (`Record<string, Page>`, current id `"main"`), tool, voice, asking, context counting, files, and the Space-lasso key |
-| `src/components/board.tsx` | The canvas: picture selection frame, lasso, tutor notes, snapshots (`rasterize`), the grid and the zoom button. `BoardHandle.toWorld` turns a drop point into page space |
-| `src/components/use-canvas.tsx` | Gestures shared by the canvas and an open file: wheel and pinch zoom, panning, drawing, highlighting, erasing, the text box. The canvas adds picture editing and the lasso through `claim` |
-| `src/components/marks.tsx` | Drawing marks as SVG (`MarkView`, `MarkLayers`) and the text box (`TextDraft`) |
+| `src/app/page.tsx` | The screen. Holds pages (`Record<string, Page>`) and the current page (`currentId`, `currentRef` for handlers), tool, voice, asking, context counting, files, nodes (`makeNode`, `goTo`), page notes (`refreshNotes`) and the Space-lasso key |
+| `src/lib/nodes.ts` | Nodes and the tree: `loopStrokes` (pen strokes inside a lasso), `withNode`, `nodeAt`, `alive`, `path`. `ROOT = "main"` |
+| `src/lib/notes.ts`, `api/notes` | When notes are stale (`notesStale`); the route asks Haiku for `{ title, line, summary }` |
+| `src/lib/tree-context.ts` | What the tutor gets about the tree (`treeText`) and the `read_notes` answer (`readNotes`) |
+| `src/lib/spend.ts` | Spend against the cap, shared by the tutor and notes routes; searches add $0.01 |
+| `src/components/breadcrumb.tsx` | The breadcrumb |
+| `src/components/board.tsx` | The canvas: picture selection frame, lasso, node links, tutor notes with sources, snapshots (`rasterize`), the grid, and the zoom button with the breadcrumb beside it. Keyed by page id; starts from the page's saved view. `BoardHandle.toWorld` turns a drop point into page space |
+| `src/components/use-canvas.tsx` | Gestures shared by the canvas and an open file: wheel and pinch zoom, panning, drawing, highlighting, erasing, the text box, and tap-to-follow links (`linkAt`, `onTap`). The canvas adds picture editing and the lasso through `claim`. `onLeave` saves the view on unmount |
+| `src/components/marks.tsx` | Drawing marks as SVG (`MarkView`, `MarkLayers`), node underlines (`NodeLinks`), the breadcrumb's small handwriting (`NodeGlyph`) and the text box (`TextDraft`) |
 | `src/components/files-panel.tsx` | The Files panel: the list, or the open file. Rows drag with the `application/x-intuit-file` type. `PANEL_W` is its width |
 | `src/components/file-view.tsx` | An open file: pages stacked 1000 units wide, its marks, its own undo |
 | `src/components/tool-bar.tsx` | Left tool bar and `ToolButton` |
 | `src/components/context-ring.tsx` | Ring and its panel |
-| `src/lib/pages.ts` | `Page` = marks, undo stack (`past`), conversation (`turns`), `seen` strokes, `files`. `withMarks`, `undo`; `FileItem` with its own marks and undo: `newFile`, `withFiles`, `withFileMarks`, `undoFile` |
+| `src/lib/pages.ts` | `Page` = `parent`, marks, undo stack (`past`), conversation (`turns`), `seen` strokes, `files`, `notes`, `notesFor`, `view`. `withMarks`, `undo`; `FileItem` with its own marks and undo: `newFile`, `withFiles`, `withFileMarks`, `undoFile` |
 | `src/lib/marks.ts` | Mark, point and tool types, `bounds` |
 | `src/lib/view.ts` | Zoom maths: `zoomAt`, `clampK`, `zoomLabel` |
 | `src/lib/geometry.ts` | Rotated picture maths: `corners`, `hitImage`, `resizeFromCorner`, `angleTo`, `turn90` |
 | `src/lib/erase.ts` | What the eraser hits (`erasedBy`), text box size (`textSize`) |
-| `src/lib/changes.ts`, `change-store.ts`, `api/changes` | Strokes added or erased since the tutor last looked, posted to the server for free when the page settles |
-| `src/lib/tutor-request.ts` | Builds the tutor request (`REQUEST_BASE`, `buildTutorMessages`, `Reply` schema). Shared by `/api/tutor` and `/api/context` |
+| `src/lib/changes.ts`, `change-store.ts`, `api/changes` | Strokes added or erased since the tutor last looked, per page, posted to the server for free when the page settles |
+| `src/lib/tutor-request.ts` | Builds the tutor request (`REQUEST_BASE` with the tools and the connected-knowledge instructions, `buildTutorMessages`, `Reply` schema with `sources`). Shared by `/api/tutor` and `/api/context` |
 | `src/lib/tutor-body.ts` | Checks the request body (`bodyProblem`) and keeps the newest turns (`recentTurns`) |
 | `src/lib/context.ts` | `CONTEXT_LIMIT = 40_000`, `fitTurns` (binary search, with an estimate fallback) |
-| `src/app/api/tutor/route.ts` | Fits the conversation, calls Claude with structured output, tracks spend |
+| `src/app/api/tutor/route.ts` | Fits the conversation, then calls Claude with structured output in a loop (answers `read_notes`, continues after long searches, at most 6 rounds), keeps only sources a search returned, tracks spend |
 | `src/app/api/context/route.ts` | Free token counts per part, by counting the request with and without each part |
 | `src/lib/import.ts` | Images and PDFs (first 30 pages) into pictures per file (`readFiles`); `stack` lays pages top to bottom; `placePictures` puts them at a drop point, 40% of the screen width |
 | `src/lib/teaching.ts` | The tutor's teaching instructions (system prompt) |

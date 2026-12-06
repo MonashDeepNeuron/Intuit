@@ -15,6 +15,9 @@ export type Claimed = { move: (pts: Pt[], e: React.PointerEvent) => void; up: ()
 export type Claim = (e: React.PointerEvent, p: Pt, panning: boolean) => Claimed | "pan" | null;
 
 const avg = (a: number, b: number) => (a + b) / 2;
+// Once a pen has touched any surface, a finger pans instead of drawing (palm rejection). It belongs to the
+// device, not to one page, so it outlives the canvas being remounted for another page.
+const device = { penSeen: false };
 // A press on a link that moves less than this many screen pixels is a tap: it follows the link.
 const TAP_SLOP = 4;
 
@@ -52,7 +55,6 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     mode: null as null | "draw" | "erase" | "pan" | "pinch" | "claimed",
     claimed: null as Claimed | null,
     pointers: new Map<number, { x: number; y: number }>(),
-    penSeen: false,
     stroke: [] as Pt[],
     kind: "ink" as "ink" | "highlight",
     erased: null as Mark[] | null,
@@ -113,9 +115,9 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     const s = g.current;
     svgRef.current!.setPointerCapture(e.pointerId);
     s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (e.pointerType === "pen") s.penSeen = true;
+    if (e.pointerType === "pen") device.penSeen = true;
     const p = { ...toWorld(e.clientX, e.clientY), p: e.pointerType === "pen" ? e.pressure : 0.5 };
-    const panning = tool === "hand" || e.button === 1 || (e.pointerType === "touch" && s.penSeen);
+    const panning = tool === "hand" || e.button === 1 || (e.pointerType === "touch" && device.penSeen);
     const link = s.pointers.size === 1 && e.button === 0 && tool !== "eraser" && tool !== "lasso" ? (linkAt?.(p, 10 / viewRef.current.k) ?? null) : null;
     s.tap = link ? { link, x: e.clientX, y: e.clientY, far: false } : null;
     const claimed = s.pointers.size === 1 ? claim?.(e, p, panning) : null;

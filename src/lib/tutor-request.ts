@@ -2,7 +2,6 @@
 // counts it, so the context ring shows exactly what the next question would use.
 import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { z } from "zod";
 import { type Change, changeForModel } from "./changes";
 import { treeText } from "./tree-context";
 import type { TutorBody } from "./tutor-body";
@@ -10,19 +9,8 @@ import { TEACHING_FLOW } from "./teaching";
 
 export const MODEL = process.env.TUTOR_MODEL ?? "claude-opus-5-5";
 
-export const Reply = z.object({
-  say: z.string(),
-  about: z.object({ x: z.number(), y: z.number() }).nullable(),
-  draw: z.array(
-    z.object({
-      kind: z.enum(["text", "line", "arrow", "box", "ellipse", "path"]),
-      points: z.array(z.object({ x: z.number(), y: z.number() })),
-      text: z.string(),
-    }),
-  ),
-  sources: z.array(z.object({ title: z.string(), url: z.string() })),
-});
-export type TutorReply = z.infer<typeof Reply>;
+import { Reply } from "./reply";
+export { Reply, type TutorReply } from "./reply";
 
 // How the tutor uses the student's other pages and the web. Kept apart from the teaching flow, which stays
 // swappable.
