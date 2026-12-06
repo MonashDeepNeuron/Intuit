@@ -28,6 +28,16 @@ working but not extended.
 
 ## History
 
+### 2026-12-07: two-finger drag moves the page
+
+Owner's request. On a trackpad, a two-finger drag now moves around the page (canvas and open file); a pinch still
+zooms, and a mouse wheel still zooms around the pointer. Browsers send both as wheel events, so `wheelAction` in
+`src/lib/view.ts` tells them apart: ctrl (a pinch) zooms; sideways movement, or Chrome/Safari's `wheelDeltaY` being
+exactly −3 × `deltaY`, means a trackpad; anything else is a mouse. Once a drag is found to be a trackpad's it keeps
+panning until it stops (200 ms). Touch screens already moved the page with two fingers. Tested with unit tests and
+in headless Chrome; a purely vertical drag on a real trackpad depends on `wheelDeltaY` and needs trying on the owner's
+Mac.
+
 ### 2026-12-06: stage 3, nodes and connected knowledge
 
 **Design and plan**
@@ -160,8 +170,8 @@ The "What do you want to learn?" greeting was removed.
 | Text | Click, type, then Enter or click away to place. Escape or an empty box adds nothing |
 | Eraser | Removes writing, highlights, text (anywhere along it) and tutor marks. Never pictures |
 | Select (pictures) | Click to frame. Drag to move, drag a corner to resize (keeps shape), drag the knob to rotate. Buttons turn 90° or delete; the Delete key deletes. Dragging empty space pans. One undo step per change |
-| Zoom | The wheel and pinch always zoom. The % at top left resets to 100% |
-| Panning | Hand tool, middle-button drag, one finger after a pen has been used, or Select on empty space |
+| Zoom | The wheel and pinch always zoom (since 2026-12-07 a two-finger trackpad drag pans instead). The % at top left resets to 100% |
+| Panning | Hand tool, middle-button drag, one finger after a pen has been used, Select on empty space, or (since 2026-12-07) a two-finger trackpad drag |
 | Undo | Button or Ctrl/⌘+Z (text boxes keep their own undo). Up to 50 steps |
 | Hold Space | Lasso while held; releasing brings back the previous tool. Ignored while typing |
 | Context ring (top right) | How full the next question is, out of 40,000 tokens; coral over 80%. Tap for the parts (instructions, conversation, page picture, close-up, changes), changes since the tutor last looked, and spend. Recounts 1.5 s after the page settles, after each reply, and when a part is circled. Shows "–" when counting fails |

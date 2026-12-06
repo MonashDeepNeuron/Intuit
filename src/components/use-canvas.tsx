@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { erasedBy } from "@/lib/erase";
 import type { Mark, Pt, Tool } from "@/lib/marks";
-import { type View, clampK, zoomAt } from "@/lib/view";
+import { type View, clampK, wheelAction, zoomAt } from "@/lib/view";
 import { TextDraft } from "./marks";
 
 // A drag the owner of the canvas has taken over. move gets every point sampled since the last move (in
@@ -73,10 +73,21 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
     ro.observe(svg);
     // Wheel needs a non-passive listener: pinch on a trackpad arrives as ctrl+wheel.
+    // A two-finger drag on a trackpad moves the page; a pinch or a mouse wheel zooms around the pointer.
+    let lastPan = 0; // when the last trackpad drag event came: the rest of that drag keeps panning
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const action = wheelAction(
+        { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, wheelDeltaY: (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY },
+        e.timeStamp - lastPan < 200,
+      );
+      if (action === "pan") {
+        lastPan = e.timeStamp;
+        setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+        return;
+      }
       const r = svg.getBoundingClientRect();
-      // The wheel zooms around the pointer. A trackpad pinch arrives as ctrl+wheel with small steps.
+      // A trackpad pinch arrives as ctrl+wheel with small steps.
       const rate = e.ctrlKey ? 0.01 : 0.0015;
       setView((v) => zoomAt(v, clampK(v.k * Math.exp(-e.deltaY * rate)), e.clientX - r.left, e.clientY - r.top));
     };
