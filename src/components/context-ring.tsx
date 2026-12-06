@@ -6,14 +6,16 @@ import type { Change } from "@/lib/changes";
 export type ContextCount = {
   total: number;
   limit: number;
-  parts: { instructions: number; conversation: number; page: number; closeup: number; changes: number };
+  parts: { instructions: number; conversation: number; tree: number; page: number; closeup: number; changes: number };
   pending: Change | null;
 };
-export type Spend = { turnUsd: number; spentUsd: number; capUsd: number; model: string };
+// looked: what the last answer read from the tree and searched on the web (each search $0.01).
+export type Spend = { turnUsd: number; spentUsd: number; capUsd: number; model: string; looked?: { pages: string[]; searches: number } };
 
 const PARTS: [keyof ContextCount["parts"], string][] = [
   ["instructions", "Teaching instructions"],
   ["conversation", "Conversation so far"],
+  ["tree", "Connected pages"],
   ["page", "Picture of the page"],
   ["closeup", "Close-up of the circled part"],
   ["changes", "Changes since the tutor last looked"],
@@ -102,10 +104,20 @@ export function ContextRing({ count, spend }: { count: ContextCount | null | "er
               ? `Last reply $${spend.turnUsd.toFixed(3)} · $${spend.spentUsd.toFixed(2)} of $${spend.capUsd.toFixed(2)}`
               : "No replies yet"}
           </p>
+          {spend?.looked && (spend.looked.pages.length > 0 || spend.looked.searches > 0) && (
+            <p className="mt-1 text-graphite-soft">{lookedLabel(spend.looked)}</p>
+          )}
         </div>
       )}
     </div>
   );
+}
+
+// "The last answer read Pythagoras and searched the web once ($0.01)."
+function lookedLabel({ pages, searches }: { pages: string[]; searches: number }) {
+  const read = pages.length ? `read ${[...new Set(pages)].join(", ")}` : "";
+  const searched = searches ? `searched the web ${searches === 1 ? "once" : `${searches} times`} ($${(searches * 0.01).toFixed(2)})` : "";
+  return `The last answer ${[read, searched].filter(Boolean).join(" and ")}.`;
 }
 
 // "2 new strokes, 1 erased since the tutor last looked", leaving out whichever count is zero.

@@ -2,15 +2,16 @@
 
 import { ArrowUp, AudioLines, Files, Loader2, Mic, SquarePlus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Board, type BoardHandle } from "@/components/board";
+import { Board, type BoardHandle, SourceLinks } from "@/components/board";
 import { Breadcrumb } from "@/components/breadcrumb";
 import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
 import { FILE_DRAG, FilesPanel, PANEL_W, SLIDE } from "@/components/files-panel";
 import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
 import { placePictures, readFiles } from "@/lib/import";
-import type { Mark, Pt, Tool } from "@/lib/marks";
-import { ROOT, loopStrokes, path, withNode } from "@/lib/nodes";
+import type { Mark, Pt, Source, Tool } from "@/lib/marks";
+import type { TreeNode } from "@/lib/tree-context";
+import { ROOT, alive, loopStrokes, path, withNode } from "@/lib/nodes";
 import { notesStale, writtenFrom } from "@/lib/notes";
 import { newFile, newPage, type Notes, type Page, undo as undoPage, undoFile, withFileMarks, withFiles, withMarks } from "@/lib/pages";
 import { recentTurns } from "@/lib/tutor-body";
@@ -97,7 +98,7 @@ export default function Home() {
   }, []);
   const [phase, setPhase] = useState<Phase>("idle");
   // pinned: the reply is also shown in a note beside the writing, so the bottom caption is for screen readers only.
-  const [caption, setCaption] = useState<{ who: "you" | "tutor"; text: string; pinned?: boolean } | null>(null);
+  const [caption, setCaption] = useState<{ who: "you" | "tutor"; text: string; pinned?: boolean; sources?: Source[] } | null>(null);
   const [importing, setImporting] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
@@ -217,17 +218,29 @@ export default function Home() {
     return () => window.removeEventListener("paste", onPaste);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- addFiles only uses refs and state setters
 
-  // Sends the server everything changed since the tutor last looked (or null). Free: no model call.
-  async function syncChange() {
-    const { seen, marks } = current();
-    const change = diffStrokes(seen, marks);
+  // Sends the server everything changed on a page since the tutor last looked (or null). Free: no model call.
+  async function syncChange(pageId = currentRef.current) {
+    const p = pagesRef.current[pageId];
+    if (!p) return;
+    const change = diffStrokes(p.seen, p.marks);
     // A failed post loses nothing: the change is recomputed from the strokes on the next sync.
     await fetch("/api/changes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ change }),
+      body: JSON.stringify({ pageId, change }),
     }).catch(() => {});
   }
+  // The notes of every living page, for the tutor's view of the tree.
+  const treeNow = (): TreeNode[] =>
+    Object.values(pagesRef.current)
+      .filter((p) => alive(pagesRef.current, p.id))
+      .map((p) => ({
+        id: p.id,
+        parent: p.parent,
+        title: p.notes?.title || (p.parent ? "Untitled node" : "Main"),
+        line: p.notes?.line ?? "",
+        summary: p.notes?.summary ?? "",
+      }));
   // Counts what the next question would use, for the context ring. Free: no model call. Only the
   // latest count is kept, so a slow one can't overwrite a newer one.
   async function recount() {
@@ -237,7 +250,17 @@ export default function Home() {
       const res = await fetch("/api/context", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ said: "", image: snap.image, focus: snap.focus, width: snap.width, height: snap.height, view: snap.view, history: recentTurns(current().turns) }),
+        body: JSON.stringify({
+          said: "",
+          image: snap.image,
+          focus: snap.focus,
+          width: snap.width,
+          height: snap.height,
+          view: snap.view,
+          history: recentTurns(current().turns),
+          pageId: currentRef.current,
+          tree: treeNow(),
+        }),
       });
       const data = (await res.json()) as ContextCount;
       if (seq === countSeq.current) setCount(res.ok ? data : "error");
@@ -260,7 +283,7 @@ export default function Home() {
     setCaption(said ? { who: "you", text: said } : null);
     const id = currentRef.current;
     try {
-      await syncChange(); // include strokes from the last moments, before the settle timer fires
+      await syncChange(id); // include strokes from the last moments, before the settle timer fires
       const looked = studentMarks(current().marks);
       const snap = await board.current!.snapshot(lasso);
       const res = await fetch("/api/tutor", {
@@ -274,6 +297,8 @@ export default function Home() {
           height: snap.height,
           view: snap.view,
           history: recentTurns(current().turns),
+          pageId: id,
+          tree: treeNow(),
         }),
       });
       const data = (await res.json()) as TutorReply & { spend: Spend; error?: string };
@@ -281,7 +306,7 @@ export default function Home() {
 
       setSpend(data.spend);
       updatePage(id, (p) => ({ ...p, seen: looked }));
-      void syncChange(); // the tutor has seen them: clears the change, keeping strokes drawn while it was thinking
+      void syncChange(id); // the tutor has seen them: clears the change, keeping strokes drawn while it was thinking
       const drawn: Mark[] = data.draw.map((d, i) => ({
         id: crypto.randomUUID(),
         by: "tutor",
@@ -293,7 +318,7 @@ export default function Home() {
       }));
       if (data.about) {
         const at = snap.toWorld(data.about);
-        drawn.push({ id: crypto.randomUUID(), by: "tutor", kind: "note", pts: [at], text: data.say, delay: 0, s: snap.unit });
+        drawn.push({ id: crypto.randomUUID(), by: "tutor", kind: "note", pts: [at], text: data.say, delay: 0, s: snap.unit, sources: data.sources });
       }
       if (drawn.length) updatePage(id, (p) => withMarks(p, [...p.marks, ...drawn])); // no empty undo step when the tutor only talks
       updatePage(id, (p) => ({
@@ -306,7 +331,7 @@ export default function Home() {
       }));
       if (currentRef.current === id) {
         setLasso(null);
-        setCaption({ who: "tutor", text: data.say, pinned: !!data.about });
+        setCaption({ who: "tutor", text: data.say, pinned: !!data.about, sources: data.sources });
       }
       setTimeout(() => void refreshNotes(id), 800); // once the reply's marks are drawn
       setPhase("speaking");
@@ -458,6 +483,7 @@ export default function Home() {
                 <span className="sr-only">{caption.who === "tutor" ? "Tutor: " : "You: "}</span>
                 {caption.who === "you" && <span className="mr-2 text-graphite-soft">You</span>}
                 {caption.text}
+                <SourceLinks sources={caption.sources} />
               </p>
             )
           )}

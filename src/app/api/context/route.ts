@@ -11,22 +11,23 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as TutorBody | null;
   const problem = bodyProblem(body);
   if (problem) return Response.json({ error: problem }, { status: 400 });
-  const change = getChange();
+  const change = getChange(body!.pageId);
   const history = recentTurns(body!.history);
-  const none = { page: false, closeup: false, changes: false };
+  const none = { tree: false, page: false, closeup: false, changes: false };
   const steps = [
-    { ...body!, history: [] as TutorBody["history"], include: none }, // instructions alone
+    { ...body!, history: [] as TutorBody["history"], include: none }, // instructions and tools alone
     { ...body!, history, include: none }, // + conversation
-    { ...body!, history, include: { ...none, page: true } }, // + page picture
-    { ...body!, history, include: { ...none, page: true, closeup: true } }, // + circled close-up
-    { ...body!, history, include: { page: true, closeup: true, changes: true } }, // + recent changes = the real question
+    { ...body!, history, include: { ...none, tree: true } }, // + connected pages
+    { ...body!, history, include: { ...none, tree: true, page: true } }, // + page picture
+    { ...body!, history, include: { ...none, tree: true, page: true, closeup: true } }, // + circled close-up
+    { ...body!, history, include: { tree: true, page: true, closeup: true, changes: true } }, // + recent changes = the real question
   ];
   try {
     const counts = await Promise.all(
       steps.map(async ({ include, ...b }) => (await client.messages.countTokens({ ...REQUEST_BASE, messages: buildTutorMessages(b, change, include) })).input_tokens),
     );
-    const [instructions, conversation, page, closeup, changes] = counts.map((n, i) => (i ? n - counts[i - 1] : n));
-    return Response.json({ total: counts[4], limit: CONTEXT_LIMIT, parts: { instructions, conversation, page, closeup, changes }, pending: change });
+    const [instructions, conversation, tree, page, closeup, changes] = counts.map((n, i) => (i ? n - counts[i - 1] : n));
+    return Response.json({ total: counts.at(-1), limit: CONTEXT_LIMIT, parts: { instructions, conversation, tree, page, closeup, changes }, pending: change });
   } catch (e) {
     const why = e instanceof Anthropic.APIConnectionError ? "Can't reach Claude to count." : e instanceof Anthropic.APIError ? `Counting failed (${e.status}).` : "Counting failed.";
     return Response.json({ error: why }, { status: 503 });

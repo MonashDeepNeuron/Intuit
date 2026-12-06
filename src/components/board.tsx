@@ -3,7 +3,7 @@
 import { RotateCw, Trash2, X } from "lucide-react";
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { type Box, angleTo, centre, corners, hitImage, resizeFromCorner, turn90 } from "@/lib/geometry";
-import { type ImageMark, type Mark, type Pt, type Tool, bounds } from "@/lib/marks";
+import { type ImageMark, type Mark, type Pt, type Source, type Tool, bounds } from "@/lib/marks";
 import { nodeAt } from "@/lib/nodes";
 import { type View, zoomLabel } from "@/lib/view";
 import { MarkLayers, NodeLinks, TUTOR } from "./marks";
@@ -96,6 +96,27 @@ export function Grid({ view }: { view: { x: number; y: number; k: number } }) {
       <rect width="100%" height="100%" fill={`url(#${id}-minor)`} />
       <rect width="100%" height="100%" fill={`url(#${id}-major)`} />
     </g>
+  );
+}
+
+// The web pages a reply drew on, as links.
+export function SourceLinks({ sources }: { sources?: Source[] }) {
+  if (!sources?.length) return null;
+  return (
+    <span className="mt-1.5 flex flex-col gap-0.5 text-sm">
+      <span className="text-graphite-soft">Sources</span>
+      {sources.map((s) => (
+        <a
+          key={s.url}
+          href={s.url}
+          target="_blank"
+          rel="noreferrer"
+          className="block text-graphite underline decoration-primary/60 underline-offset-2 [overflow-wrap:anywhere] hover:text-primary"
+        >
+          {s.title || s.url}
+        </a>
+      ))}
+    </span>
   );
 }
 
@@ -411,7 +432,10 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(
               role="note"
               className={`neu pointer-events-auto absolute top-0 flex w-max max-w-72 -translate-y-1/2 items-start gap-1 rounded-2xl py-2 pl-4 pr-1 text-base leading-snug text-tutor text-pretty ${right ? "left-3" : "right-3"}`}
             >
-              <p className="py-1">{m.text}</p>
+              <p className="min-w-0 py-1">
+                {m.text}
+                <SourceLinks sources={m.by === "tutor" ? m.sources : undefined} />
+              </p>
               <button
                 type="button"
                 onClick={() => onCommit(marks.filter((x) => x.id !== m.id))}

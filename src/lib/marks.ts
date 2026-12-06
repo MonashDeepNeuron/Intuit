@@ -12,7 +12,9 @@ export type Mark =
   // An imported picture or PDF page; pts are its top-left and bottom-right corners.
   // rot: degrees clockwise about its centre.
   | { id: string; by: "you"; kind: "image"; pts: Pt[]; href: string; s: number; rot?: number }
-  | { id: string; by: "tutor"; kind: TutorKind; pts: Pt[]; text: string; delay: number; s: number };
+  // sources: web pages a note's reply drew on, shown as links under it.
+  | { id: string; by: "tutor"; kind: TutorKind; pts: Pt[]; text: string; delay: number; s: number; sources?: Source[] };
+export type Source = { title: string; url: string };
 export type ImageMark = Extract<Mark, { kind: "image" }>;
 export type Tool = "select" | "pen" | "highlighter" | "text" | "eraser" | "lasso" | "hand";
 

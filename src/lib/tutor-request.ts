@@ -4,6 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { type Change, changeForModel } from "./changes";
+import { treeText } from "./tree-context";
 import type { TutorBody } from "./tutor-body";
 import { TEACHING_FLOW } from "./teaching";
 
@@ -19,25 +20,48 @@ export const Reply = z.object({
       text: z.string(),
     }),
   ),
+  sources: z.array(z.object({ title: z.string(), url: z.string() })),
 });
 export type TutorReply = z.infer<typeof Reply>;
+
+// How the tutor uses the student's other pages and the web. Kept apart from the teaching flow, which stays
+// swappable.
+const CONNECTED = `Connected knowledge: the student's pages form a tree, and you may be given the notes of the pages above this one and an index of the others.
+- When the question builds on something the student worked out elsewhere, use it: first the notes you were given, then read_notes for any page in the index that looks relevant. Refer to that work ("on your Pythagoras page you found...") rather than re-teaching it.
+- Only when no page covers what you need, use web_search (at most 3 searches, usually none). Put every web page you used in "sources" with its title and URL; otherwise "sources" is empty.
+- What you find is for guiding and checking. It never changes how you teach: don't hand over what the student should work out.`;
+
+export const READ_NOTES = "read_notes";
+export const MAX_SEARCHES = 3;
+export const TOOLS: Anthropic.ToolUnion[] = [
+  {
+    name: READ_NOTES,
+    description: "Read the full notes of another page in the student's tree, by its id from the index.",
+    input_schema: { type: "object", properties: { page_id: { type: "string" } }, required: ["page_id"] },
+  },
+  // Called directly (not through code execution) so the cap of 3 is exact.
+  { type: "web_search_20260209", name: "web_search", max_uses: MAX_SEARCHES, allowed_callers: ["direct"] },
+];
 
 // The parts of a request that don't change between questions.
 export const REQUEST_BASE = {
   model: MODEL,
-  system: TEACHING_FLOW,
+  system: `${TEACHING_FLOW}\n\n${CONNECTED}`,
+  tools: TOOLS,
   output_config: { effort: "low" as const, format: zodOutputFormat(Reply) },
 };
 
 export { MAX_TURNS, type TutorBody, bodyProblem, recentTurns } from "./tutor-body";
 
 // Which parts of the question to include. Leaving parts out is how /api/context measures each one.
-type Include = { page: boolean; closeup: boolean; changes: boolean };
-const ALL: Include = { page: true, closeup: true, changes: true };
+type Include = { tree: boolean; page: boolean; closeup: boolean; changes: boolean };
+const ALL: Include = { tree: true, page: true, closeup: true, changes: true };
 
 export function buildTutorMessages(body: TutorBody, change: Change | null, include: Include = ALL): Anthropic.MessageParam[] {
   const { said, image, focus, width, height, view, history } = body;
   const content: Anthropic.ContentBlockParam[] = [];
+  const tree = include.tree && body.tree && treeText(body.tree, body.pageId);
+  if (tree) content.push({ type: "text", text: tree });
   if (include.page) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } });
   if (include.closeup && focus) {
     content.push(

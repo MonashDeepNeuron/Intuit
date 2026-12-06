@@ -2,11 +2,21 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
 import { CAP_USD, budgetMessage, charge, overBudget, spent } from "@/lib/spend";
-import { MODEL, REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
+import { readNotes } from "@/lib/tree-context";
+import { MODEL, READ_NOTES, REQUEST_BASE, type TutorBody, type TutorReply, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
 export type { TutorReply } from "@/lib/tutor-request";
+// What the answer looked up: pages of the tree it read, and web searches.
+export type Looked = { pages: string[]; searches: number };
+
+// Reading notes and searching take a few rounds at most; this stops a runaway loop.
+const MAX_ROUNDS = 6;
 
 const client = new Anthropic();
+
+// An assistant turn sent back to continue it: text blocks lose the parsed copy the SDK adds.
+const resend = (content: Anthropic.ContentBlock[]): Anthropic.ContentBlockParam[] =>
+  content.map((b) => (b.type === "text" ? { type: "text", text: b.text } : (b as Anthropic.ContentBlockParam)));
 
 export async function POST(req: Request) {
   if (overBudget()) return Response.json({ error: budgetMessage() }, { status: 402 }); // resets when the server restarts
@@ -14,7 +24,8 @@ export async function POST(req: Request) {
   const problem = bodyProblem(raw);
   if (problem) return Response.json({ error: problem }, { status: 400 });
   const tutorBody = raw!;
-  const change = getChange();
+  const tree = tutorBody.tree ?? [];
+  const change = getChange(tutorBody.pageId);
 
   try {
     // The whole conversation of the page, dropping the oldest exchanges until it fits the limit.
@@ -28,19 +39,45 @@ export async function POST(req: Request) {
         { status: 413 },
       );
     }
-    const res = await client.messages.parse({
-      ...REQUEST_BASE,
-      max_tokens: 3000,
-      messages: buildTutorMessages({ ...tutorBody, history: fit.turns }, change),
-    });
 
-    const turnUsd = charge(MODEL, res.usage);
-    const spend = { turnUsd, spentUsd: spent(), capUsd: CAP_USD, model: MODEL };
-
-    if (res.stop_reason === "refusal" || !res.parsed_output) {
-      return Response.json({ say: "Sorry, I couldn't work that one out. Could you say it another way?", draw: [], spend });
+    let messages = buildTutorMessages({ ...tutorBody, history: fit.turns }, change);
+    const looked: Looked = { pages: [], searches: 0 };
+    const found = new Set<string>(); // URLs that came back from a search: the only sources kept
+    let turnUsd = 0;
+    let reply: TutorReply | null = null;
+    let refused = false;
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const res = await client.messages.parse({ ...REQUEST_BASE, max_tokens: 3000, messages });
+      const searches = res.usage.server_tool_use?.web_search_requests ?? 0;
+      looked.searches += searches;
+      turnUsd += charge(MODEL, res.usage, searches);
+      for (const b of res.content) {
+        if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) found.add(r.url);
+      }
+      if (res.stop_reason === "tool_use") {
+        const results: Anthropic.ToolResultBlockParam[] = res.content.flatMap((b): Anthropic.ToolResultBlockParam[] => {
+          if (b.type !== "tool_use") return [];
+          const id = b.name === READ_NOTES ? String((b.input as { page_id?: unknown }).page_id ?? "") : "";
+          if (id) looked.pages.push(tree.find((n) => n.id === id)?.title ?? id);
+          return [{ type: "tool_result", tool_use_id: b.id, content: b.name === READ_NOTES ? readNotes(tree, id) : "Unknown tool." }];
+        });
+        messages = [...messages, { role: "assistant", content: resend(res.content) }, { role: "user", content: results }];
+        continue;
+      }
+      if (res.stop_reason === "pause_turn") {
+        messages = [...messages, { role: "assistant", content: resend(res.content) }]; // a long search: carry on
+        continue;
+      }
+      refused = res.stop_reason === "refusal";
+      reply = res.parsed_output;
+      break;
     }
-    return Response.json({ ...res.parsed_output, spend });
+    const spend = { turnUsd, spentUsd: spent(), capUsd: CAP_USD, model: MODEL, looked };
+
+    if (refused || !reply) {
+      return Response.json({ say: "Sorry, I couldn't work that one out. Could you say it another way?", draw: [], sources: [], spend });
+    }
+    return Response.json({ ...reply, sources: reply.sources.filter((s) => found.has(s.url)), spend });
   } catch (e) {
     if (e instanceof Anthropic.APIConnectionError) {
       return Response.json({ error: "Can't reach Claude. Check the internet connection and try again." }, { status: 503 });
