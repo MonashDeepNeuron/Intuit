@@ -15,16 +15,23 @@ export { Reply, type TutorReply } from "./reply";
 // How the tutor uses the student's other pages and the web. Kept apart from the teaching flow, which stays
 // swappable.
 const CONNECTED = `Connected knowledge: the student's pages form a tree, and you may be given the notes of the pages above this one and an index of the others.
-- When the question builds on something the student worked out elsewhere, use it: first the notes you were given, then read_notes for any page in the index that looks relevant. Refer to that work ("on your Pythagoras page you found...") rather than re-teaching it.
+- When the question builds on something the student worked out elsewhere, use it: first the notes you were given, then read_notes for any page that looks relevant. Refer to that work ("on your Pythagoras page you found...") rather than re-teaching it.
+- Notes are words. When you need to see the work itself (a diagram, a graph, how they set out a step), use view_page to look at the whole of that page.
 - Only when no page covers what you need, use web_search (at most 3 searches, usually none). Put every web page you used in "sources" with its title and URL; otherwise "sources" is empty.
 - What you find is for guiding and checking. It never changes how you teach: don't hand over what the student should work out.`;
 
 export const READ_NOTES = "read_notes";
+export const VIEW_PAGE = "view_page";
 export const MAX_SEARCHES = 3;
 export const TOOLS: Anthropic.ToolUnion[] = [
   {
     name: READ_NOTES,
     description: "Read the full notes of another page in the student's tree, by its id from the index.",
+    input_schema: { type: "object", properties: { page_id: { type: "string" } }, required: ["page_id"] },
+  },
+  {
+    name: VIEW_PAGE,
+    description: "Look at a picture of the whole of another page in the student's tree (any page above this one or in the index), by its id.",
     input_schema: { type: "object", properties: { page_id: { type: "string" } }, required: ["page_id"] },
   },
   // Called directly (not through code execution) so the cap of 3 is exact.

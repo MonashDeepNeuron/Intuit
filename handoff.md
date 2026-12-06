@@ -19,7 +19,11 @@ Lasso pen writing and press the square-plus button: the writing becomes a node, 
 page (own undo, conversation, files, view). Pages form a tree; a breadcrumb at the top left shows the path.
 Erasing the writing hides the node's page, and Undo brings it back. Claude Haiku writes each page's notes in the
 background. The tutor gets the notes of the pages above, an index of the rest with a `read_notes` tool, and up to
-3 web searches per question, with sources shown as links. Details in `documentation.md`.
+3 web searches per question, with sources shown as links. On the owner's request it can also look at a picture of
+the whole of any other page (`view_page`). Details in `documentation.md`.
+
+**Blocker:** the Anthropic account behind `ANTHROPIC_API_KEY` ran out of credits on 2026-12-06. Asking the tutor and
+writing notes fail until credits are added. `view_page` still needs one real question to confirm it.
 
 ## What's next
 

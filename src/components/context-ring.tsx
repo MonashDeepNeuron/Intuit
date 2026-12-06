@@ -10,7 +10,7 @@ export type ContextCount = {
   pending: Change | null;
 };
 // looked: what the last answer read from the tree and searched on the web (each search $0.01).
-export type Spend = { turnUsd: number; spentUsd: number; capUsd: number; model: string; looked?: { pages: string[]; searches: number } };
+export type Spend = { turnUsd: number; spentUsd: number; capUsd: number; model: string; looked?: { pages: string[]; viewed?: string[]; searches: number } };
 
 const PARTS: [keyof ContextCount["parts"], string][] = [
   ["instructions", "Teaching instructions"],
@@ -104,7 +104,7 @@ export function ContextRing({ count, spend }: { count: ContextCount | null | "er
               ? `Last reply $${spend.turnUsd.toFixed(3)} · $${spend.spentUsd.toFixed(2)} of $${spend.capUsd.toFixed(2)}`
               : "No replies yet"}
           </p>
-          {spend?.looked && (spend.looked.pages.length > 0 || spend.looked.searches > 0) && (
+          {spend?.looked && (spend.looked.pages.length > 0 || !!spend.looked.viewed?.length || spend.looked.searches > 0) && (
             <p className="mt-1 text-graphite-soft">{lookedLabel(spend.looked)}</p>
           )}
         </div>
@@ -113,11 +113,13 @@ export function ContextRing({ count, spend }: { count: ContextCount | null | "er
   );
 }
 
-// "The last answer read Pythagoras and searched the web once ($0.01)."
-function lookedLabel({ pages, searches }: { pages: string[]; searches: number }) {
+// "The last answer read Pythagoras, looked at Angles and searched the web once ($0.01)."
+function lookedLabel({ pages, viewed = [], searches }: { pages: string[]; viewed?: string[]; searches: number }) {
   const read = pages.length ? `read ${[...new Set(pages)].join(", ")}` : "";
+  const saw = viewed.length ? `looked at ${[...new Set(viewed)].join(", ")}` : "";
   const searched = searches ? `searched the web ${searches === 1 ? "once" : `${searches} times`} ($${(searches * 0.01).toFixed(2)})` : "";
-  return `The last answer ${[read, searched].filter(Boolean).join(" and ")}.`;
+  const parts = [read, saw, searched].filter(Boolean);
+  return `The last answer ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
 }
 
 // "2 new strokes, 1 erased since the tutor last looked", leaving out whichever count is zero.

@@ -45,7 +45,8 @@ working but not extended.
 | Erasing | A node's writing is one item: erasing any stroke removes all of it, and its page (and the pages under it) disappear. Undo brings everything back, because pages are never deleted, only hidden while their writing is gone |
 | Page notes | Claude Haiku 5.5 writes each page's notes (title, one line, summary) in the background: after each tutor reply, and when leaving a page that changed. A new node's title is read from its handwriting |
 | Connected knowledge | The tutor always gets the path and the notes of the pages above the current one, plus an index of every other page, which it can read with a `read_notes` tool. It can search the web (`web_search_20260209`, at most 3 searches, $0.01 each) when no page covers what it needs. Sources show as links under the reply |
-| Context ring | New "Connected pages" part. The panel says what the last answer read and searched |
+| Seeing other pages | When a page's notes are written, a picture of the whole page (everything on it, not just what's on screen, at most 1024px) goes to the server too. The tutor can look at any living page's picture with a `view_page` tool, for diagrams and working that notes can't carry. Pictures are only sent when it asks (about 1,000–1,500 tokens each). Notes are now written from the whole-page picture too |
+| Context ring | New "Connected pages" part. The panel says what the last answer read, looked at and searched |
 
 **Checks done**
 - 60 unit tests pass. Typegen, type check, lint and build are clean.
@@ -75,6 +76,10 @@ enforced by the API across the rounds of one answer.
 5. With the Text tool, tapping a node while a text box is open drops the typed text.
 6. With Select, pressing a picture that overlaps a node both selects the picture and opens the node.
 7. `pageId` isn't checked on the server (harmless today).
+9. Page pictures live in the server's memory: after a server restart the tutor can't view a page until its notes are
+   written again (it falls back to the notes). Text in pictures and snapshots uses a fallback font, as before.
+10. `view_page` couldn't be tried with a real question: the API account ran out of credits (2026-12-06). Its unit tests
+    pass and the picture upload was checked in the browser.
 8. Undoing "Make a node" after writing on its page hides that page; there is no redo.
 
 ### 2026-12-05: stage 2, files
@@ -193,6 +198,7 @@ The "What do you want to learn?" greeting was removed.
 | `src/lib/nodes.ts` | Nodes and the tree: `loopStrokes` (pen strokes inside a lasso), `withNode`, `nodeAt`, `alive`, `path`. `ROOT = "main"` |
 | `src/lib/notes.ts`, `api/notes` | When notes are stale (`notesStale`); the route asks Haiku for `{ title, line, summary }` |
 | `src/lib/tree-context.ts` | What the tutor gets about the tree (`treeText`) and the `read_notes` answer (`readNotes`) |
+| `src/lib/page-pictures.ts`, `api/pictures` | Whole-page pictures: the area a page covers (`pageArea`), the server's store (at most 200), and the `view_page` answer (`viewPage`) |
 | `src/lib/spend.ts` | Spend against the cap, shared by the tutor and notes routes; searches add $0.01 |
 | `src/components/breadcrumb.tsx` | The breadcrumb |
 | `src/components/board.tsx` | The canvas: picture selection frame, lasso, node links, tutor notes with sources, snapshots (`rasterize`), the grid, and the zoom button with the breadcrumb beside it. Keyed by page id; starts from the page's saved view. `BoardHandle.toWorld` turns a drop point into page space |

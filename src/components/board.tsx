@@ -5,6 +5,7 @@ import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } f
 import { type Box, angleTo, centre, corners, hitImage, resizeFromCorner, turn90 } from "@/lib/geometry";
 import { type ImageMark, type Mark, type Pt, type Source, type Tool, bounds } from "@/lib/marks";
 import { nodeAt } from "@/lib/nodes";
+import { type Picture, pageArea } from "@/lib/page-pictures";
 import { type View, zoomLabel } from "@/lib/view";
 import { MarkLayers, NodeLinks, TUTOR } from "./marks";
 import { type Claim, useCanvas } from "./use-canvas";
@@ -23,6 +24,7 @@ export type Snapshot = {
 };
 export type BoardHandle = {
   snapshot: (focus?: Pt[] | null) => Promise<Snapshot>;
+  pagePicture: () => Promise<Picture | null>; // everything on the page, wherever it is; null when empty
   visible: () => { x0: number; y0: number; x1: number; y1: number }; // the world area on screen
   toWorld: (clientX: number, clientY: number) => Pt; // a point in the window, such as a drop
 };
@@ -276,6 +278,20 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(
         toWorld: (p) => ({ x: (p.x / scale - v.x) / v.k, y: (p.y / scale - v.y) / v.k }),
         view: { k: v.k * scale, x: v.x * scale, y: v.y * scale },
       };
+    },
+    // The whole page, rendered from world space (like the close-up), at most SNAPSHOT_MAX px on its long side.
+    async pagePicture() {
+      const b = pageArea(marksRef.current);
+      if (!b) return null;
+      const pad = 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0) + 24 / canvas.viewRef.current.k;
+      const bw = b.x1 - b.x0 + 2 * pad;
+      const bh = b.y1 - b.y0 + 2 * pad;
+      const s = Math.min(SNAPSHOT_MAX / Math.max(bw, bh), 2 * canvas.viewRef.current.k); // no more than twice screen size
+      const clone = svgRef.current!.cloneNode(true) as SVGSVGElement;
+      clone.querySelector("[data-world]")!.removeAttribute("transform");
+      const width = Math.max(1, Math.round(bw * s));
+      const height = Math.max(1, Math.round(bh * s));
+      return { image: await rasterize(clone, `${b.x0 - pad} ${b.y0 - pad} ${bw} ${bh}`, width, height), width, height };
     },
     visible() {
       const { width: w, height: h } = svgRef.current!.getBoundingClientRect();

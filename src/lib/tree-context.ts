@@ -23,7 +23,7 @@ export function treeText(tree: TreeNode[], pageId: string): string | null {
   if (!above.length && !others.length) return null;
   return [
     `The student's pages form a tree; each node page grew from handwriting on the page above it. You are on: ${trail.map((n) => n.title).join(" › ")}.`,
-    above.length && `Notes of the pages above this one, from the top:\n${above.map((n) => `## ${n.title}\n${n.summary || n.line || "(no notes yet)"}`).join("\n")}`,
+    above.length && `Notes of the pages above this one, from the top (id in brackets):\n${above.map((n) => `## ${n.title} [${n.id}]\n${n.summary || n.line || "(no notes yet)"}`).join("\n")}`,
     others.length && `Other pages, which you can read with read_notes (id: title — line):\n${others.map((n) => `- ${n.id}: ${n.title} — ${n.line || "(no notes yet)"}`).join("\n")}`,
   ]
     .filter(Boolean)

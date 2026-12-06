@@ -129,9 +129,17 @@ export default function Home() {
     if (!p || id !== currentRef.current || !notesStale(p)) return;
     const from = writtenFrom(p);
     try {
-      const snap = await board.current!.snapshot(null);
+      // The whole page, so notes and the tutor on other pages see all of it, not just what's on screen.
+      const whole = board.current!.pagePicture();
+      const view = board.current!.snapshot(null);
+      const picture = await whole;
+      void fetch("/api/pictures", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageId: id, picture }),
+      }).catch(() => {});
       const notes = await postNotes({
-        image: snap.image,
+        image: picture?.image ?? (await view).image,
         title: p.parent ? (p.notes?.title ?? null) : null,
         parentTitle: p.parent ? (pagesRef.current[p.parent]?.notes?.title ?? null) : null,
         history: recentTurns(p.turns).slice(-40),

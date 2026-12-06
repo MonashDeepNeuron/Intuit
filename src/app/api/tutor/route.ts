@@ -3,12 +3,13 @@ import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
 import { CAP_USD, budgetMessage, charge, overBudget, spent } from "@/lib/spend";
 import { replyFrom } from "@/lib/reply";
+import { viewPage } from "@/lib/page-pictures";
 import { readNotes } from "@/lib/tree-context";
-import { MODEL, READ_NOTES, REQUEST_BASE, type TutorBody, type TutorReply, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
+import { MODEL, READ_NOTES, REQUEST_BASE, VIEW_PAGE, type TutorBody, type TutorReply, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
 export type { TutorReply } from "@/lib/tutor-request";
-// What the answer looked up: pages of the tree it read, and web searches.
-export type Looked = { pages: string[]; searches: number };
+// What the answer looked up: pages of the tree whose notes it read, pages it looked at, and web searches.
+export type Looked = { pages: string[]; viewed: string[]; searches: number };
 
 // Reading notes and searching take a few rounds at most; this stops a runaway loop.
 const MAX_ROUNDS = 6;
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
     }
 
     let messages = buildTutorMessages({ ...tutorBody, history: fit.turns }, change);
-    const looked: Looked = { pages: [], searches: 0 };
+    const looked: Looked = { pages: [], viewed: [], searches: 0 };
     const found = new Set<string>(); // URLs that came back from a search: the only sources kept
     let turnUsd = 0;
     let reply: TutorReply | null = null;
@@ -59,9 +60,17 @@ export async function POST(req: Request) {
       if (res.stop_reason === "tool_use") {
         const results: Anthropic.ToolResultBlockParam[] = res.content.flatMap((b): Anthropic.ToolResultBlockParam[] => {
           if (b.type !== "tool_use") return [];
-          const id = b.name === READ_NOTES ? String((b.input as { page_id?: unknown }).page_id ?? "") : "";
-          if (id) looked.pages.push(tree.find((n) => n.id === id)?.title ?? id);
-          return [{ type: "tool_result", tool_use_id: b.id, content: b.name === READ_NOTES ? readNotes(tree, id) : "Unknown tool." }];
+          const id = String((b.input as { page_id?: unknown }).page_id ?? "");
+          const title = tree.find((n) => n.id === id)?.title ?? id;
+          if (b.name === READ_NOTES) {
+            looked.pages.push(title);
+            return [{ type: "tool_result", tool_use_id: b.id, content: readNotes(tree, id) }];
+          }
+          if (b.name === VIEW_PAGE) {
+            looked.viewed.push(title);
+            return [{ type: "tool_result", tool_use_id: b.id, content: viewPage(tree, id) }];
+          }
+          return [{ type: "tool_result", tool_use_id: b.id, content: "Unknown tool.", is_error: true }];
         });
         messages = [...messages, { role: "assistant", content: res.content }, { role: "user", content: results }];
         continue;
