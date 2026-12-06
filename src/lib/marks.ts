@@ -4,7 +4,8 @@ export type Pt = { x: number; y: number; p?: number };
 export type TutorKind = "text" | "line" | "arrow" | "box" | "ellipse" | "path" | "note";
 // s = world units per screen pixel when the mark was made, so marks keep their on-screen size at any zoom.
 export type Mark =
-  | { id: string; by: "you"; kind: "ink"; pts: Pt[]; s: number }
+  // node: the id of the node (and its page) this handwriting is part of.
+  | { id: string; by: "you"; kind: "ink"; pts: Pt[]; s: number; node?: string }
   | { id: string; by: "you"; kind: "highlight"; pts: Pt[]; s: number }
   // Typed text; pts[0] is its top-left.
   | { id: string; by: "you"; kind: "text"; pts: Pt[]; text: string; s: number }

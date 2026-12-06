@@ -13,12 +13,13 @@ function hitText(m: Mark & { text: string }, p: Pt, radius: number) {
   return p.x > x - radius && p.x < x + w + radius && p.y > y - radius && p.y < y + size + radius;
 }
 
+// A node's handwriting is one item: touching any of its strokes erases all of them.
 export function erasedBy(marks: Mark[], p: Pt, radius: number): string[] {
-  return marks
-    .filter((m) => {
-      if (m.kind === "image") return false;
-      if (m.kind === "text") return hitText(m, p, radius);
-      return m.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < radius);
-    })
-    .map((m) => m.id);
+  const hit = marks.filter((m) => {
+    if (m.kind === "image") return false;
+    if (m.kind === "text") return hitText(m, p, radius);
+    return m.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < radius);
+  });
+  const nodes = new Set(hit.map((m) => (m.kind === "ink" ? m.node : undefined)).filter(Boolean));
+  return marks.filter((m) => hit.includes(m) || (m.kind === "ink" && m.node && nodes.has(m.node))).map((m) => m.id);
 }
