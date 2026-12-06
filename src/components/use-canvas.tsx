@@ -15,10 +15,24 @@ export type Claimed = { move: (pts: Pt[], e: React.PointerEvent) => void; up: ()
 export type Claim = (e: React.PointerEvent, p: Pt, panning: boolean) => Claimed | "pan" | null;
 
 const avg = (a: number, b: number) => (a + b) / 2;
+// A press on a link that moves less than this many screen pixels is a tap: it follows the link.
+const TAP_SLOP = 4;
 
-export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks: Mark[]; onCommit: (marks: Mark[]) => void; claim?: Claim }) {
+type Options = {
+  tool: Tool;
+  marks: Mark[];
+  onCommit: (marks: Mark[]) => void;
+  claim?: Claim;
+  initialView?: View | null;
+  onLeave?: (view: View) => void; // called when the surface goes away, with its last view
+  // Taps: linkAt names the link under a point (a node), and onTap follows it. Eraser and Lasso never follow.
+  linkAt?: (p: Pt, radius: number) => string | null;
+  onTap?: (link: string) => void;
+};
+
+export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, linkAt, onTap }: Options) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  const [view, setView] = useState<View>(() => initialView ?? { x: 0, y: 0, k: 1 });
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [live, setLive] = useState<{ pts: Pt[]; kind: "ink" | "highlight" } | null>(null);
   // A text box being typed, at a world point. Enter places it; Escape or leaving it empty drops it.
@@ -27,10 +41,13 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
   const draftRef = useRef<{ at: Pt; s: number; text: string } | null>(null);
   const viewRef = useRef(view);
   const marksRef = useRef(marks);
+  const leaveRef = useRef(onLeave);
   useEffect(() => {
     viewRef.current = view;
     marksRef.current = marks;
+    leaveRef.current = onLeave;
   });
+  useEffect(() => () => leaveRef.current?.(viewRef.current), []);
   const g = useRef({
     mode: null as null | "draw" | "erase" | "pan" | "pinch" | "claimed",
     claimed: null as Claimed | null,
@@ -40,6 +57,8 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
     kind: "ink" as "ink" | "highlight",
     erased: null as Mark[] | null,
     pinch: { dist: 0, cx: 0, cy: 0 },
+    // A press that began on a link: where it started (screen), and whether it has moved too far to be a tap.
+    tap: null as null | { link: string; x: number; y: number; far: boolean },
   });
 
   const toWorld = (sx: number, sy: number, v = viewRef.current): Pt => {
@@ -97,9 +116,12 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
     if (e.pointerType === "pen") s.penSeen = true;
     const p = { ...toWorld(e.clientX, e.clientY), p: e.pointerType === "pen" ? e.pressure : 0.5 };
     const panning = tool === "hand" || e.button === 1 || (e.pointerType === "touch" && s.penSeen);
+    const link = s.pointers.size === 1 && e.button === 0 && tool !== "eraser" && tool !== "lasso" ? (linkAt?.(p, 10 / viewRef.current.k) ?? null) : null;
+    s.tap = link ? { link, x: e.clientX, y: e.clientY, far: false } : null;
     const claimed = s.pointers.size === 1 ? claim?.(e, p, panning) : null;
 
     if (s.pointers.size === 2) {
+      s.tap = null;
       setLive(null);
       s.claimed?.cancel?.();
       s.claimed = null;
@@ -117,7 +139,9 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
     } else if (tool === "text") {
       e.preventDefault(); // keep focus where it is: the open box, or the new one
       s.mode = null;
-      if (draftRef.current) {
+      if (s.tap) {
+        // on a link: a tap follows it, so no new text box
+      } else if (draftRef.current) {
         placeDraft(draftRef.current.text); // clicking away places the open box; the next click opens a new one
       } else {
         const d = { at: p, s: 1 / viewRef.current.k };
@@ -139,6 +163,7 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
     const prev = s.pointers.get(e.pointerId);
     if (!prev) return;
     s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (s.tap && Math.hypot(e.clientX - s.tap.x, e.clientY - s.tap.y) >= TAP_SLOP) s.tap.far = true;
 
     const sampled = () =>
       (e.nativeEvent.getCoalescedEvents?.().length ? e.nativeEvent.getCoalescedEvents() : [e.nativeEvent]).map((ev) => ({ ...toWorld(ev.clientX, ev.clientY), p: e.pointerType === "pen" ? ev.pressure : 0.5 }));
@@ -167,7 +192,11 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
   const onPointerUp = (e: React.PointerEvent) => {
     const s = g.current;
     s.pointers.delete(e.pointerId);
-    if (s.mode === "draw") {
+    const tap = s.tap && !s.tap.far && e.type === "pointerup" ? s.tap.link : null;
+    s.tap = null;
+    if (tap && s.mode === "draw") {
+      setLive(null); // a tap on a link follows it and leaves no dot
+    } else if (s.mode === "draw") {
       if (s.stroke.length > 1) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
       setLive(null);
     } else if (s.mode === "claimed") {
@@ -175,6 +204,7 @@ export function useCanvas({ tool, marks, onCommit, claim }: { tool: Tool; marks:
       s.claimed = null;
     }
     if (s.pointers.size === 0) s.mode = null;
+    if (tap) onTap?.(tap);
   };
 
   const liveMark: Mark | null = live && { id: "live", by: "you", kind: live.kind, pts: live.pts, s: 1 / view.k };

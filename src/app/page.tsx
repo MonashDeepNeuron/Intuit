@@ -1,14 +1,16 @@
 "use client";
 
-import { ArrowUp, AudioLines, Files, Loader2, Mic, X } from "lucide-react";
+import { ArrowUp, AudioLines, Files, Loader2, Mic, SquarePlus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle } from "@/components/board";
+import { Breadcrumb } from "@/components/breadcrumb";
 import { type ContextCount, ContextRing, type Spend } from "@/components/context-ring";
 import { FILE_DRAG, FilesPanel, PANEL_W, SLIDE } from "@/components/files-panel";
 import { ToolBar, ToolButton } from "@/components/tool-bar";
 import { diffStrokes, studentMarks } from "@/lib/changes";
 import { placePictures, readFiles } from "@/lib/import";
 import type { Mark, Pt, Tool } from "@/lib/marks";
+import { ROOT, loopStrokes, path, withNode } from "@/lib/nodes";
 import { newFile, newPage, type Page, undo as undoPage, undoFile, withFileMarks, withFiles, withMarks } from "@/lib/pages";
 import { recentTurns } from "@/lib/tutor-body";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
@@ -27,14 +29,16 @@ const STATUS: Record<Phase, string> = {
 
 export default function Home() {
   const board = useRef<BoardHandle>(null);
-  // Every page has its own marks, undo, conversation and seen strokes. Stage 1 has one page; stage 3 adds
-  // node pages. Async work (a tutor reply, an import) names the page it started on and lands there.
-  const [start] = useState(() => newPage("main")); // a fixed id: random ones would differ between server and browser
-  const [pages, setPages] = useState<Record<string, Page>>(() => ({ [start.id]: start }));
+  // Every page has its own marks, undo, conversation, seen strokes, files and view: the main page, and a page
+  // per node. Async work (a tutor reply, an import) names the page it started on and lands there.
+  // The main page's id is fixed: random ones would differ between server and browser.
+  const [pages, setPages] = useState<Record<string, Page>>(() => ({ [ROOT]: newPage(ROOT) }));
   const pagesRef = useRef(pages);
-  const currentId = start.id;
+  const [currentId, setCurrentId] = useState(ROOT);
+  // Handlers registered once (keys, paste) read the current page from here.
+  const currentRef = useRef(currentId);
   const page = pages[currentId];
-  const current = () => pagesRef.current[currentId];
+  const current = () => pagesRef.current[currentRef.current];
   const updatePage = (id: string, fn: (p: Page) => Page) => {
     const p = pagesRef.current[id];
     if (!p) return;
@@ -105,12 +109,34 @@ export default function Home() {
   const countSeq = useRef(0);
 
   const [started, setStarted] = useState(false);
-  const commit = (next: Mark[]) => updatePage(currentId, (p) => withMarks(p, next));
+  const commit = (next: Mark[]) => updatePage(currentRef.current, (p) => withMarks(p, next));
   // Undo (button or keys) acts on the open file window, otherwise on the page.
   const undo = () => {
     const file = openRef.current;
-    updatePage(currentId, (p) => (file ? undoFile(p, file) : undoPage(p)));
+    updatePage(currentRef.current, (p) => (file ? undoFile(p, file) : undoPage(p)));
   };
+
+  // Opens another page of the tree. The lasso, the open file and any reply on screen belong to the page left.
+  function goTo(id: string) {
+    if (id === currentRef.current || !pagesRef.current[id]) return;
+    currentRef.current = id;
+    setCurrentId(id);
+    setLasso(null);
+    setOpenFileId(null);
+    setCaption(null);
+    setError("");
+    setCount(null);
+  }
+  // The pen strokes wholly inside the lasso become a node: a link to a new blank page under this one.
+  const nodeIds = lasso ? loopStrokes(page.marks, lasso) : [];
+  function makeNode() {
+    if (!nodeIds.length) return;
+    const id = crypto.randomUUID();
+    const parent = currentRef.current;
+    pagesRef.current = { ...pagesRef.current, [id]: newPage(id, parent) };
+    commit(withNode(current().marks, nodeIds, id));
+    setLasso(null);
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
@@ -127,7 +153,7 @@ export default function Home() {
     if (!files.length) return;
     setError("");
     setImporting(true);
-    const id = currentId;
+    const id = currentRef.current;
     const area = board.current!.visible();
     try {
       const read = await readFiles(files);
@@ -200,7 +226,7 @@ export default function Home() {
     setStarted(true);
     setPhase("thinking");
     setCaption(said ? { who: "you", text: said } : null);
-    const id = currentId;
+    const id = currentRef.current;
     try {
       await syncChange(); // include strokes from the last moments, before the settle timer fires
       const looked = studentMarks(current().marks);
@@ -246,8 +272,10 @@ export default function Home() {
           { role: "assistant", content: data.say },
         ],
       }));
-      setLasso(null);
-      setCaption({ who: "tutor", text: data.say, pinned: !!data.about });
+      if (currentRef.current === id) {
+        setLasso(null);
+        setCaption({ who: "tutor", text: data.say, pinned: !!data.about });
+      }
       setPhase("speaking");
       speak(data.say, () => setPhase((p) => (p === "speaking" ? "idle" : p)));
     } catch (e) {
@@ -299,7 +327,12 @@ export default function Home() {
       }}
     >
       <Board
+        key={currentId}
         ref={board}
+        initialView={page.view}
+        onLeave={(view) => updatePage(page.id, (p) => ({ ...p, view }))}
+        onOpenNode={goTo}
+        crumbs={<Breadcrumb pages={pages} trail={path(pages, currentId)} onGo={goTo} />}
         marks={page.marks}
         tool={tool}
         onCommit={commit}
@@ -312,6 +345,7 @@ export default function Home() {
             listening={phase === "listening"}
             canListen={canListen}
             onAsk={(q) => void ask(q)}
+            onNode={nodeIds.length ? makeNode : undefined}
             onMic={toggleMic}
             onClose={() => setLasso(null)}
           />
@@ -347,7 +381,7 @@ export default function Home() {
           onOpen={openFileWindow}
           onBack={closeFile}
           tool={tool}
-          onCommitFile={(marks) => openFile && updatePage(currentId, (p) => withFileMarks(p, openFile.id, marks))}
+          onCommitFile={(marks) => openFile && updatePage(currentRef.current, (p) => withFileMarks(p, openFile.id, marks))}
           onUndoFile={undo}
         />
 
@@ -444,6 +478,7 @@ function LassoAsk({
   listening,
   canListen,
   onAsk,
+  onNode,
   onMic,
   onClose,
 }: {
@@ -451,6 +486,7 @@ function LassoAsk({
   listening: boolean;
   canListen: boolean;
   onAsk: (question: string) => void;
+  onNode?: () => void; // missing when the loop holds no pen writing
   onMic: () => void;
   onClose: () => void;
 }) {
@@ -494,6 +530,16 @@ function LassoAsk({
         className={`${iconButton} bg-primary text-on-primary hover:bg-primary-deep`}
       >
         {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}
+      </button>
+      <button
+        type="button"
+        onClick={onNode}
+        disabled={!onNode}
+        aria-label="Make a node: turn the circled writing into a link to its own page"
+        title={onNode ? "Make a node" : "Circle some pen writing to make a node"}
+        className={`${iconButton} text-graphite-soft hover:bg-graphite/5 hover:text-primary`}
+      >
+        <SquarePlus />
       </button>
       <button type="button" onClick={onClose} aria-label="Cancel" className={`${iconButton} text-graphite-soft hover:bg-graphite/5`}>
         <X />

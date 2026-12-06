@@ -4,8 +4,9 @@ import { RotateCw, Trash2, X } from "lucide-react";
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { type Box, angleTo, centre, corners, hitImage, resizeFromCorner, turn90 } from "@/lib/geometry";
 import { type ImageMark, type Mark, type Pt, type Tool, bounds } from "@/lib/marks";
-import { zoomLabel } from "@/lib/view";
-import { MarkLayers, TUTOR } from "./marks";
+import { nodeAt } from "@/lib/nodes";
+import { type View, zoomLabel } from "@/lib/view";
+import { MarkLayers, NodeLinks, TUTOR } from "./marks";
 import { type Claim, useCanvas } from "./use-canvas";
 
 const boxOf = (m: ImageMark): Box => bounds(m.pts);
@@ -26,7 +27,7 @@ export type BoardHandle = {
   toWorld: (clientX: number, clientY: number) => Pt; // a point in the window, such as a drop
 };
 
-const THEME_VARS = ["--color-ink", "--color-tutor"];
+const THEME_VARS = ["--color-ink", "--color-tutor", "--color-primary"];
 const LASSO = "#d97a1e";
 const SNAPSHOT_MAX = 1024;
 // Lucide's "pencil" icon (ISC licence), filled white so it shows over ink. The hotspot (2, 22) is its tip.
@@ -51,7 +52,7 @@ const loopPath = (pts: Pt[]) => `M${pts.map((p) => `${p.x},${p.y}`).join(" L")} 
 
 async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: number) {
   clone.querySelector("[data-grid]")?.remove();
-  clone.querySelector("[data-ui]")?.remove(); // selection handles are not part of the page
+  clone.querySelectorAll("[data-ui]").forEach((el) => el.remove()); // selection handles and link shades are not part of the page
   const root = getComputedStyle(document.documentElement);
   clone.setAttribute("style", THEME_VARS.map((v) => `${v}: ${root.getPropertyValue(v)}`).join("; "));
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
@@ -121,9 +122,16 @@ type Props = {
   onLasso: (pts: Pt[] | null) => void;
   popover?: React.ReactNode;
   paused?: boolean; // a file window is open over the page: no picture selection or its keys
+  initialView?: View | null; // where this page was left
+  onLeave?: (view: View) => void;
+  onOpenNode?: (id: string) => void;
+  crumbs?: React.ReactNode; // shown after the zoom percentage
 };
 
-export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool, onCommit, lasso, onLasso, popover, paused }, ref) {
+export const Board = forwardRef<BoardHandle, Props>(function Board(
+  { marks, tool, onCommit, lasso, onLasso, popover, paused, initialView, onLeave, onOpenNode, crumbs },
+  ref,
+) {
   // The picture selected with Select, and its box and rotation while a drag is changing them.
   const [selectedId, setSelected] = useState<string | null>(null);
   const [selectTool, setSelectTool] = useState(tool);
@@ -206,7 +214,16 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     return null;
   };
 
-  const canvas = useCanvas({ tool, marks, onCommit, claim });
+  const canvas = useCanvas({
+    tool,
+    marks,
+    onCommit,
+    claim,
+    initialView,
+    onLeave,
+    linkAt: (p, radius) => nodeAt(marksRef.current, p, radius),
+    onTap: onOpenNode,
+  });
   const { svgRef, view, size } = canvas;
 
   useImperativeHandle(ref, () => ({
@@ -317,6 +334,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
             live={canvas.liveMark}
             show={(m) => (editing && m.id === selectedId && m.kind === "image" ? withBox(m, editing.box, editing.rot) : m)}
           />
+          <NodeLinks marks={marks} k={view.k} linkable={tool !== "eraser" && tool !== "lasso"} />
           {lassoLoop && lassoLoop.length > 1 && (
             <path
               d={loopPath(lassoLoop)}
@@ -415,7 +433,10 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
 
       {canvas.textDraft}
 
-      <ZoomButton k={view.k} onReset={() => canvas.zoomBy(1 / view.k)} className="neu absolute left-4 top-[max(1rem,env(safe-area-inset-top))]" />
+      <div className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex items-center gap-2">
+        <ZoomButton k={view.k} onReset={() => canvas.zoomBy(1 / view.k)} className="neu" />
+        {crumbs}
+      </div>
     </>
   );
 });

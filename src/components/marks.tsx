@@ -189,3 +189,48 @@ export function TextDraft({
     />
   );
 }
+
+// Each node's handwriting, underlined like a link. The underline is part of the page the tutor sees; the
+// hover shade (data-ui) is not. linkable: the current tool follows links (not Eraser or Lasso).
+export function NodeLinks({ marks, k, linkable }: { marks: Mark[]; k: number; linkable: boolean }) {
+  const groups = new Map<string, Mark[]>();
+  for (const m of marks) if (m.kind === "ink" && m.node) groups.set(m.node, [...(groups.get(m.node) ?? []), m]);
+  return [...groups].map(([id, strokes]) => {
+    const b = bounds(strokes.flatMap((m) => m.pts));
+    const pad = 6 / k;
+    const y = b.y1 + pad;
+    return (
+      <g key={id}>
+        <g data-ui>
+          <rect
+            x={b.x0 - pad}
+            y={b.y0 - pad}
+            width={b.x1 - b.x0 + 2 * pad}
+            height={b.y1 - b.y0 + 3 * pad}
+            rx={6 / k}
+            fill="transparent"
+            className={`node-link ${linkable ? "cursor-pointer" : ""}`}
+          />
+        </g>
+        <path d={`M${b.x0},${y} H${b.x1}`} style={{ stroke: "var(--color-primary)" }} strokeWidth={2 / k} strokeLinecap="round" fill="none" />
+      </g>
+    );
+  });
+}
+
+// A node's handwriting drawn small, for the breadcrumb.
+export function NodeGlyph({ strokes, height = 28, maxWidth = 120 }: { strokes: Mark[]; height?: number; maxWidth?: number }) {
+  if (!strokes.length) return null;
+  const b = bounds(strokes.flatMap((m) => m.pts));
+  const pad = 4 * strokes[0].s;
+  const w = b.x1 - b.x0 + 2 * pad;
+  const h = b.y1 - b.y0 + 2 * pad;
+  const scale = Math.min(height / h, maxWidth / w);
+  return (
+    <svg viewBox={`${b.x0 - pad} ${b.y0 - pad} ${w} ${h}`} width={w * scale} height={h * scale} aria-hidden className="shrink-0">
+      {strokes.map((m) => (
+        <MarkView key={m.id} m={m} />
+      ))}
+    </svg>
+  );
+}

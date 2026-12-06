@@ -130,6 +130,15 @@ input {
   }
 }
 
+/* A node's handwriting: a soft coral shade on hover, like a link. */
+.node-link {
+  fill: transparent;
+  transition: fill 150ms ease-out;
+}
+.node-link.cursor-pointer:hover {
+  fill: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
 .lasso-ants {
   animation: ants 0.7s linear infinite;
 }
