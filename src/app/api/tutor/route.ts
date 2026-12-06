@@ -47,6 +47,9 @@ export async function POST(req: Request) {
     let reply: TutorReply | null = null;
     let refused = false;
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      // Stop between rounds once the cap is reached. Searches are capped by the API across all rounds of
+      // one answer (max_uses counts the whole turn), so MAX_SEARCHES holds without counting here.
+      if (round > 0 && overBudget()) break;
       const res = await client.messages.parse({ ...REQUEST_BASE, max_tokens: 3000, messages });
       const searches = res.usage.server_tool_use?.web_search_requests ?? 0;
       looked.searches += searches;
