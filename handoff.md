@@ -23,7 +23,7 @@ background. The tutor gets the notes of the pages above, an index of the rest wi
 the whole of any other page (`view_page`). Details in `documentation.md`.
 
 **Blocker:** the Anthropic account behind `ANTHROPIC_API_KEY` ran out of credits on 2026-12-06. Asking the tutor and
-writing notes fail until credits are added. `view_page` still needs one real question to confirm it.
+writing notes fail until credits are added. `view_page` was tested end to end against a stand-in API on 2026-12-11 and still needs one real question.
 
 ## What's next
 

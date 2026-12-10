@@ -28,6 +28,27 @@ working but not extended.
 
 ## History
 
+### 2026-12-11: stage 3 finished, node connections tested end to end
+
+**Deferred stage 3 issues fixed** (all but one):
+- A tap anywhere in a node's box opens it (inside an "o", between letters), the same box the hover shade fills.
+- With the Text tool, tapping a node places the open text box first, so nothing typed is lost.
+- With Select, pressing a picture that overlaps a node takes the picture and doesn't also open the node.
+- A node's title always comes from its handwriting, even if notes were written from its page first.
+- A reply that lands on a page already left updates that page's notes at once, from its last whole-page picture.
+- Hitting the spend cap partway through an answer shows the budget message.
+- The server checks the page id it is sent.
+- Kept as it is: undoing "Make a node" after writing on its page hides that page (undo hides; there is no redo).
+
+**Node connections, tested without API credits.** The account still has no credits, so the app ran (production
+build) against a stand-in for the Claude API that records every request and answers on cue (the scripted calls
+`read_notes` or `view_page` when asked). 16 of 16 checks passed in headless Chrome: titles from handwriting, notes
+written from a picture when leaving a page, the path and the full notes of the pages above, siblings in the index,
+`read_notes` returning a sibling's notes, `view_page` returning its whole-page picture (checked by eye), the ring
+saying what was looked at, a grandchild seeing both pages above, and an erased node leaving the index with
+`read_notes` saying there is no such page. The real model's choices were checked on 2026-12-06 before credits ran
+out (`read_notes`, parent notes, web search); `view_page` with the real model still needs one question.
+
 ### 2026-12-07: two-finger drag moves the page
 
 Owner's request. On a trackpad, a two-finger drag now moves around the page (canvas and open file); a pinch still

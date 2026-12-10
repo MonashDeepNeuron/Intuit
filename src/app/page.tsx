@@ -13,6 +13,7 @@ import type { Mark, Pt, Source, Tool } from "@/lib/marks";
 import type { TreeNode } from "@/lib/tree-context";
 import { ROOT, alive, loopStrokes, path, withNode } from "@/lib/nodes";
 import { notesStale, writtenFrom } from "@/lib/notes";
+import type { Picture } from "@/lib/page-pictures";
 import { newFile, newPage, type Notes, type Page, undo as undoPage, undoFile, withFileMarks, withFiles, withMarks } from "@/lib/pages";
 import { recentTurns } from "@/lib/tutor-body";
 import { createRecognizer, speak, stopSpeaking, unlockSpeech } from "@/lib/voice";
@@ -124,22 +125,33 @@ export default function Home() {
     const res = await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return res.ok ? ((await res.json()) as { notes: Notes }).notes : null;
   }
+  // The last whole-page picture of each page, for rewriting the notes of a page that isn't on screen (a reply
+  // that lands after the student has moved on).
+  const pictures = useRef<Record<string, Picture | null>>({});
   async function refreshNotes(id: string) {
     const p = pagesRef.current[id];
-    if (!p || id !== currentRef.current || !notesStale(p)) return;
+    if (!p || !notesStale(p)) return;
     const from = writtenFrom(p);
     try {
-      // The whole page, so notes and the tutor on other pages see all of it, not just what's on screen.
-      const whole = board.current!.pagePicture();
-      const view = board.current!.snapshot(null);
-      const picture = await whole;
-      void fetch("/api/pictures", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pageId: id, picture }),
-      }).catch(() => {});
+      let image: string | undefined;
+      if (id === currentRef.current) {
+        // The whole page, so notes and the tutor on other pages see all of it, not just what's on screen.
+        const whole = board.current!.pagePicture();
+        const view = board.current!.snapshot(null);
+        const picture = await whole;
+        pictures.current[id] = picture;
+        void fetch("/api/pictures", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pageId: id, picture }),
+        }).catch(() => {});
+        image = picture?.image ?? (await view).image;
+      } else {
+        image = pictures.current[id]?.image; // off screen: the page as last seen, with the newer conversation
+        if (!image) return; // never pictured: its next visit writes the notes
+      }
       const notes = await postNotes({
-        image: picture?.image ?? (await view).image,
+        image,
         title: p.parent ? (p.notes?.title ?? null) : null,
         parentTitle: p.parent ? (pagesRef.current[p.parent]?.notes?.title ?? null) : null,
         history: recentTurns(p.turns).slice(-40),
@@ -176,7 +188,7 @@ export default function Home() {
     setLasso(null);
     void closeup
       .then((snap) => (snap.focus ? postNotes({ image: snap.focus, titleOnly: true, title: null, parentTitle: null, history: [] }) : null))
-      .then((notes) => notes && updatePage(id, (p) => ({ ...p, notes: p.notes ?? { title: notes.title, line: "", summary: "" } })))
+      .then((notes) => notes && updatePage(id, (p) => ({ ...p, notes: { line: "", summary: "", ...p.notes, title: notes.title } })))
       .catch(() => {});
   }
   useEffect(() => {

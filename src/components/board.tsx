@@ -7,7 +7,7 @@ import { type ImageMark, type Mark, type Pt, type Source, type Tool, bounds } fr
 import { nodeAt } from "@/lib/nodes";
 import { type Picture, pageArea } from "@/lib/page-pictures";
 import { type View, zoomLabel } from "@/lib/view";
-import { MarkLayers, NodeLinks, TUTOR } from "./marks";
+import { LINK_PAD, MarkLayers, NodeLinks, TUTOR } from "./marks";
 import { type Claim, useCanvas } from "./use-canvas";
 
 const boxOf = (m: ImageMark): Box => bounds(m.pts);
@@ -244,7 +244,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(
     claim,
     initialView,
     onLeave,
-    linkAt: (p, radius) => nodeAt(marksRef.current, p, radius),
+    linkAt: (p) => nodeAt(marksRef.current, p, LINK_PAD / canvas.viewRef.current.k),
     onTap: onOpenNode,
   });
   const { svgRef, view, size } = canvas;

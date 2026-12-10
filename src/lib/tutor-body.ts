@@ -37,6 +37,7 @@ export function recentTurns(history: Turn[]): Turn[] {
 // A plain-language problem with the body, or null when it's usable.
 export function bodyProblem(b: Partial<TutorBody> | null): string | null {
   if (!b || typeof b.image !== "string" || !Array.isArray(b.history)) return "Missing page snapshot.";
+  if (typeof b.pageId !== "string" || !b.pageId || b.pageId.length > 64) return "Missing page id.";
   if (![b.view?.k, b.view?.x, b.view?.y].every(Number.isFinite)) return "Missing page view.";
   if (b.image.length + (b.focus?.length ?? 0) > 3_000_000) return "The page snapshot is too large.";
   if (b.history.length > MAX_TURNS * 10) return "The conversation is too long to send.";

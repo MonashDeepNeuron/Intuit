@@ -45,10 +45,14 @@ export async function POST(req: Request) {
     let turnUsd = 0;
     let reply: TutorReply | null = null;
     let refused = false;
+    let capped = false;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       // Stop between rounds once the cap is reached. Searches are capped by the API across all rounds of
       // one answer (max_uses counts the whole turn), so MAX_SEARCHES holds without counting here.
-      if (round > 0 && overBudget()) break;
+      if (round > 0 && overBudget()) {
+        capped = true;
+        break;
+      }
       // create, not parse: parse fails on any text block that isn't JSON, which a tool round can leave.
       const res = await client.messages.create({ ...REQUEST_BASE, max_tokens: 3000, messages });
       const searches = res.usage.server_tool_use?.web_search_requests ?? 0;
@@ -85,6 +89,7 @@ export async function POST(req: Request) {
     }
     const spend = { turnUsd, spentUsd: spent(), capUsd: CAP_USD, model: MODEL, looked };
 
+    if (capped) return Response.json({ error: budgetMessage(), spend }, { status: 402 });
     if (refused || !reply) {
       return Response.json({ say: "Sorry, I couldn't work that one out. Could you say it another way?", draw: [], sources: [], spend });
     }

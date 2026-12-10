@@ -76,3 +76,11 @@ test("a node page knows its parent", () => {
   assert.equal(newPage("a", "main").parent, "main");
   assert.equal(newPage("main").parent, null);
 });
+
+test("nodeAt opens anywhere inside the node's box, such as inside an o, as the hover shade shows", () => {
+  const ring: Pt[] = Array.from({ length: 24 }, (_, i) => ({ x: 100 + 40 * Math.cos((i / 24) * 2 * Math.PI), y: 100 + 40 * Math.sin((i / 24) * 2 * Math.PI) }));
+  const marks = [ink("o", ring, "n1")];
+  assert.equal(nodeAt(marks, { x: 100, y: 100 }, 5), "n1"); // the middle of the o
+  assert.equal(nodeAt(marks, { x: 144, y: 100 }, 5), "n1"); // just outside, within the padding
+  assert.equal(nodeAt(marks, { x: 160, y: 100 }, 5), null);
+});

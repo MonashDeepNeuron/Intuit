@@ -7,6 +7,10 @@ import { textSize } from "@/lib/erase";
 import { hand } from "@/lib/fonts";
 import { centre } from "@/lib/geometry";
 import { type Mark, bounds } from "@/lib/marks";
+import { nodeBox } from "@/lib/nodes";
+
+// How far around a node's writing a tap still opens it, in screen pixels.
+export const LINK_PAD = 10;
 
 // Theme colours come from CSS variables. Snapshots carry no stylesheet, so rasterize() copies their
 // current values onto the cloned SVG.
@@ -196,23 +200,22 @@ export function NodeLinks({ marks, k, linkable }: { marks: Mark[]; k: number; li
   const groups = new Map<string, Mark[]>();
   for (const m of marks) if (m.kind === "ink" && m.node) groups.set(m.node, [...(groups.get(m.node) ?? []), m]);
   return [...groups].map(([id, strokes]) => {
-    const b = bounds(strokes.flatMap((m) => m.pts));
-    const pad = 6 / k;
-    const y = b.y1 + pad;
+    const b = nodeBox(strokes, LINK_PAD / k); // the same box a tap opens
+    const y = b.y1 - 4 / k; // the underline, just under the writing
     return (
       <g key={id}>
         <g data-ui>
           <rect
-            x={b.x0 - pad}
-            y={b.y0 - pad}
-            width={b.x1 - b.x0 + 2 * pad}
-            height={b.y1 - b.y0 + 3 * pad}
+            x={b.x0}
+            y={b.y0}
+            width={b.x1 - b.x0}
+            height={b.y1 - b.y0}
             rx={6 / k}
             fill="transparent"
             className={`node-link ${linkable ? "cursor-pointer" : ""}`}
           />
         </g>
-        <path d={`M${b.x0},${y} H${b.x1}`} style={{ stroke: "var(--color-primary)" }} strokeWidth={2 / k} strokeLinecap="round" fill="none" />
+        <path d={`M${b.x0 + LINK_PAD / k},${y} H${b.x1 - LINK_PAD / k}`} style={{ stroke: "var(--color-primary)" }} strokeWidth={2 / k} strokeLinecap="round" fill="none" />
       </g>
     );
   });

@@ -143,6 +143,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     } else if (claimed && claimed !== "pan") {
       s.mode = "claimed";
       s.claimed = claimed;
+      s.tap = null; // the press took hold of something else (a picture), so it doesn't also open a node
     } else if (claimed === "pan" || panning || tool === "select") {
       s.mode = "pan"; // Select on empty space moves the page
     } else if (tool === "eraser" || e.button === 5) {
@@ -153,7 +154,8 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
       e.preventDefault(); // keep focus where it is: the open box, or the new one
       s.mode = null;
       if (s.tap) {
-        // on a link: a tap follows it, so no new text box
+        // on a link: a tap follows it, so no new text box; an open one is placed first so nothing typed is lost
+        if (draftRef.current) placeDraft(draftRef.current.text);
       } else if (draftRef.current) {
         placeDraft(draftRef.current.text); // clicking away places the open box; the next click opens a new one
       } else {

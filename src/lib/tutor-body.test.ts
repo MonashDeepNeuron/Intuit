@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_TURNS, bodyProblem, recentTurns } from "./tutor-body.ts";
 
-const ok = { said: "", image: "x", width: 10, height: 10, view: { k: 1, x: 0, y: 0 }, history: [] };
+const ok = { said: "", image: "x", width: 10, height: 10, view: { k: 1, x: 0, y: 0 }, history: [], pageId: "main" };
 const turn = (i: number) => ({ role: i % 2 ? "assistant" : "user", content: "hi" });
 
 test("a normal body is accepted", () => {
@@ -33,4 +33,9 @@ test("over the size cap, the oldest turns are left out and what's kept starts wi
   ];
   assert.equal(bodyProblem({ ...ok, history } as never), null);
   assert.deepEqual(recentTurns(history as never).map((t) => t.content), ["q", "a"]);
+});
+
+test("a body needs a page id", () => {
+  assert.equal(bodyProblem({ ...ok, pageId: undefined }), "Missing page id.");
+  assert.equal(bodyProblem({ ...ok, pageId: "x".repeat(65) }), "Missing page id.");
 });
