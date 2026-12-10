@@ -47,7 +47,9 @@ written from a picture when leaving a page, the path and the full notes of the p
 `read_notes` returning a sibling's notes, `view_page` returning its whole-page picture (checked by eye), the ring
 saying what was looked at, a grandchild seeing both pages above, and an erased node leaving the index with
 `read_notes` saying there is no such page. The real model's choices were checked on 2026-12-06 before credits ran
-out (`read_notes`, parent notes, web search); `view_page` with the real model still needs one question.
+out (`read_notes`, parent notes, web search). After credits were added the same day, `view_page` was tried with the
+real model too: asked from page B, it looked at page A (the ring said so) and described the right triangle with legs 3
+and 4 and a question mark on the long side, then asked for a guess instead of giving 5. That reply cost $0.056.
 
 ### 2026-12-07: two-finger drag moves the page
 
@@ -109,8 +111,6 @@ enforced by the API across the rounds of one answer.
 7. `pageId` isn't checked on the server (harmless today).
 9. Page pictures live in the server's memory: after a server restart the tutor can't view a page until its notes are
    written again (it falls back to the notes). Text in pictures and snapshots uses a fallback font, as before.
-10. `view_page` couldn't be tried with a real question: the API account ran out of credits (2026-12-06). Its unit tests
-    pass and the picture upload was checked in the browser.
 8. Undoing "Make a node" after writing on its page hides that page; there is no redo.
 
 ### 2026-12-05: stage 2, files

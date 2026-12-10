@@ -22,8 +22,8 @@ background. The tutor gets the notes of the pages above, an index of the rest wi
 3 web searches per question, with sources shown as links. On the owner's request it can also look at a picture of
 the whole of any other page (`view_page`). Details in `documentation.md`.
 
-**Blocker:** the Anthropic account behind `ANTHROPIC_API_KEY` ran out of credits on 2026-12-06. Asking the tutor and
-writing notes fail until credits are added. `view_page` was tested end to end against a stand-in API on 2026-12-11 and still needs one real question.
+Credits were added on 2026-12-11 and `view_page` was then tried with the real model: from page B it looked at page A's
+picture and described the triangle (legs 3 and 4, a question mark on the long side) without giving the answer away.
 
 ## What's next
 
