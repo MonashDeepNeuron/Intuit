@@ -20,7 +20,7 @@ working but not extended.
   Next was offered and not yet chosen.
 - If the browser shows stale CSS after edits: stop the dev server, `rm -rf .next`, and start again.
 - The API key comes from `ANTHROPIC_API_KEY` in `~/.zshrc`.
-- `TUTOR_MODEL` sets the model (default `claude-opus-5-5`). `TUTOR_BUDGET_USD` sets the server spend cap
+- `TUTOR_MODEL` sets the model (default `claude-haiku-5-5`). `TUTOR_BUDGET_USD` sets the server spend cap
   (default $2), which resets when the server restarts.
 - Checks: `npx tsc --noEmit`, `npm run lint`, `npm test` (`node --test src/lib/*.test.ts`), `npm run build`.
 - `AGENTS.md`: this Next.js version differs from older ones. Read `node_modules/next/dist/docs/` before

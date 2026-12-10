@@ -7,7 +7,7 @@ import { treeText } from "./tree-context";
 import type { TutorBody } from "./tutor-body";
 import { TEACHING_FLOW } from "./teaching";
 
-export const MODEL = process.env.TUTOR_MODEL ?? "claude-opus-5-5";
+export const MODEL = process.env.TUTOR_MODEL ?? "claude-haiku-5-5";
 
 import { Reply } from "./reply";
 export { Reply, type TutorReply } from "./reply";
