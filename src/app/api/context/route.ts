@@ -1,6 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT } from "@/lib/context";
+import { MAX_TUTOR_BODY } from "@/lib/limits";
+import { readJson } from "@/lib/read-body";
+import { sessionFrom } from "@/lib/session";
 import { REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
 // How many tokens the next question would use, and on what. Counting is free (no model call).
@@ -8,10 +11,12 @@ import { REQUEST_BASE, type TutorBody, bodyProblem, buildTutorMessages, recentTu
 const client = new Anthropic();
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as TutorBody | null;
+  const raw = await readJson(req, MAX_TUTOR_BODY);
+  if (!raw.ok) return Response.json({ error: raw.error }, { status: raw.status });
+  const body = raw.value as TutorBody | null;
   const problem = bodyProblem(body);
   if (problem) return Response.json({ error: problem }, { status: 400 });
-  const change = getChange(body!.pageId);
+  const change = getChange(sessionFrom(req).id, body!.pageId);
   const history = recentTurns(body!.history);
   const none = { tree: false, page: false, closeup: false, changes: false };
   const steps = [

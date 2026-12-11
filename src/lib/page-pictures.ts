@@ -1,14 +1,19 @@
 // Pictures of whole pages, for the tutor to look at other pages of the tree (the view_page tool).
-// The browser sends a page's picture whenever its notes are written; the server keeps the latest per page.
-// globalThis, because Next can load each route in its own bundle (see change-store.ts).
-// shortcut: one store for the whole server, so two open tabs share it; key it by session before real users.
+// The browser sends a page's picture whenever its notes are written; the server keeps the latest per page,
+// per session (see session.ts), bounded by bytes. globalThis, because Next can load each route in its own bundle.
 import { textSize } from "./erase.ts";
 import { corners } from "./geometry.ts";
 import { type Mark, bounds } from "./marks.ts";
+import { BoundedStore } from "./bounded-store.ts";
 import type { TreeNode } from "./tree-context.ts";
 
 export type Picture = { image: string; width: number; height: number }; // base64 JPEG
-export const MAX_PICTURES = 200;
+export const PICTURE_LIMITS = {
+  maxEntryBytes: 2_600_000, // a little over the largest picture /api/pictures accepts
+  maxSessionBytes: 32_000_000,
+  maxBytes: 128_000_000,
+  maxEntries: 5_000,
+};
 
 // The world area everything on a page covers (tutor notes are HTML, not part of the page picture). Null when empty.
 export function pageArea(marks: Mark[]) {
@@ -24,24 +29,19 @@ export function pageArea(marks: Mark[]) {
   return pts.length ? bounds(pts) : null;
 }
 
-const store = globalThis as { pictures?: Map<string, Picture> };
-const pictures = () => (store.pictures ??= new Map());
-export const getPicture = (pageId: string) => pictures().get(pageId) ?? null;
-export const storedPictures = () => pictures().size;
-export function setPicture(pageId: string, p: Picture | null) {
-  const map = pictures();
-  map.delete(pageId); // re-inserting moves it to the newest end
-  if (p) map.set(pageId, p);
-  while (map.size > MAX_PICTURES) map.delete(map.keys().next().value!);
-}
+const store = globalThis as { pictureStore?: BoundedStore<Picture> };
+const pictures = () => (store.pictureStore ??= new BoundedStore<Picture>(PICTURE_LIMITS, (p) => p.image.length + 64));
+export const getPicture = (session: string, pageId: string) => pictures().get(session, pageId);
+export const setPicture = (session: string, pageId: string, p: Picture | null) => pictures().set(session, pageId, p);
+export const pictureStats = () => pictures().stats();
 
 type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
 
 // The view_page tool's answer: a living page's picture, or plain words saying why not.
-export function viewPage(tree: TreeNode[], id: string): string | Block[] {
+export function viewPage(session: string, tree: TreeNode[], id: string): string | Block[] {
   const n = tree.find((t) => t.id === id);
   if (!n) return `No page with id "${id}".`;
-  const p = getPicture(id);
+  const p = getPicture(session, id);
   if (!p) return "No picture of that page yet. Use read_notes instead.";
   return [
     { type: "text", text: `The whole of the page "${n.title}" (${p.width}×${p.height}px). The student's ink is grey, yours is coral red.` },

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Mark } from "./marks.ts";
-import { MAX_PICTURES, getPicture, pageArea, setPicture, storedPictures, viewPage } from "./page-pictures.ts";
+import { PICTURE_LIMITS, getPicture, pageArea, pictureStats, setPicture, viewPage } from "./page-pictures.ts";
 import type { TreeNode } from "./tree-context.ts";
 
 const ink = (pts: { x: number; y: number }[]): Mark => ({ id: "a", by: "you", kind: "ink", pts, s: 1 });
@@ -22,19 +22,28 @@ const pic = { image: "img", width: 10, height: 8 };
 const tree: TreeNode[] = [{ id: "main", parent: null, title: "Main", line: "", summary: "" }, { id: "p", parent: "main", title: "P", line: "", summary: "" }];
 
 test("viewPage gives a living page's picture, and plain words otherwise", () => {
-  setPicture("p", pic);
-  const shown = viewPage(tree, "p");
+  setPicture("s", "p", pic);
+  const shown = viewPage("s", tree, "p");
   assert.equal(typeof shown, "object");
   assert.deepEqual((shown as { type: string }[]).map((b) => b.type), ["text", "image"]);
-  setPicture("gone", pic);
-  assert.equal(viewPage(tree, "gone"), 'No page with id "gone".'); // hidden pages aren't in the tree
-  assert.equal(viewPage(tree, "main"), "No picture of that page yet. Use read_notes instead.");
+  setPicture("s", "gone", pic);
+  assert.equal(viewPage("s", tree, "gone"), 'No page with id "gone".'); // hidden pages aren't in the tree
+  assert.equal(viewPage("s", tree, "main"), "No picture of that page yet. Use read_notes instead.");
 });
 
-test("the picture store drops cleared pictures and keeps at most MAX_PICTURES", () => {
-  setPicture("p", null);
-  assert.equal(getPicture("p"), null);
-  for (let i = 0; i <= MAX_PICTURES; i++) setPicture(`x${i}`, pic);
-  assert.equal(storedPictures(), MAX_PICTURES);
-  assert.equal(getPicture("x0"), null);
+test("one browser's pictures can't be viewed or replaced from another", () => {
+  setPicture("alice", "main", pic);
+  assert.equal(viewPage("bob", tree, "main"), "No picture of that page yet. Use read_notes instead.");
+  setPicture("bob", "main", { image: "bob's", width: 1, height: 1 });
+  assert.deepEqual(getPicture("alice", "main"), pic);
+});
+
+test("the picture store drops cleared pictures and stays under its byte limit", () => {
+  setPicture("s", "p", null);
+  assert.equal(getPicture("s", "p"), null);
+  const big = { image: "x".repeat(2_000_000), width: 10, height: 10 };
+  for (let i = 0; i < 100; i++) setPicture(`s${i}`, "main", big);
+  assert.ok(pictureStats().bytes <= PICTURE_LIMITS.maxBytes);
+  assert.equal(getPicture("s0", "main"), null);
+  assert.ok(getPicture("s99", "main"));
 });

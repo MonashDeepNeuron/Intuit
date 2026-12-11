@@ -30,8 +30,8 @@ picture and described the triangle (legs 3 and 4, a question mark on the long si
 1. The owner tries stage 3 and gives feedback. Fix what they find.
 2. Then, if the owner wants: merge `glass-ui` into `main`, and decide on the Next.js security upgrade (Next
    16.4.2 has a known advisory; the dev server stops once on start to say so).
-3. Not built yet, and not asked for: saving (reloading loses everything), and a session key for the server's
-   change store (two open tabs share it).
+3. Not built yet, and not asked for: saving (reloading loses everything) and logins. The server keeps each
+   browser's pictures and changes apart with a session cookie (2026-12-11); the spend cap is still one for the server.
 
 ## Gotchas
 

@@ -1,17 +1,17 @@
 import type { Change } from "./changes";
+import { BoundedStore } from "./bounded-store.ts";
 
 // The latest unseen change on each page, held by the server until the student asks a question there.
+// Kept per session (see session.ts), so one browser can't read or overwrite another's, and bounded by bytes.
 // globalThis, because Next can load each route in its own bundle, which would give each route its own copy of a module variable.
-// shortcut: one store for the whole server, so two open tabs share it; key it by session before real users.
-// Bounded: cleared changes are dropped, and past MAX_PAGES the least recently set page goes.
-export const MAX_PAGES = 500;
-const store = globalThis as { changes?: Map<string, Change> };
-const changes = () => (store.changes ??= new Map());
-export const getChange = (pageId: string) => changes().get(pageId) ?? null;
-export const storedPages = () => changes().size;
-export const setChange = (pageId: string, c: Change | null) => {
-  const map = changes();
-  map.delete(pageId); // re-inserting moves it to the newest end
-  if (c) map.set(pageId, c);
-  while (map.size > MAX_PAGES) map.delete(map.keys().next().value!);
+export const CHANGE_LIMITS = {
+  maxEntryBytes: 2_000_000, // the /api/changes body limit
+  maxSessionBytes: 8_000_000,
+  maxBytes: 64_000_000,
+  maxEntries: 20_000,
 };
+const store = globalThis as { changeStore?: BoundedStore<Change> };
+const changes = () => (store.changeStore ??= new BoundedStore<Change>(CHANGE_LIMITS, (c) => JSON.stringify(c).length));
+export const getChange = (session: string, pageId: string) => changes().get(session, pageId);
+export const setChange = (session: string, pageId: string, c: Change | null) => changes().set(session, pageId, c);
+export const changeStats = () => changes().stats();

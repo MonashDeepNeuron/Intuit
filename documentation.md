@@ -28,6 +28,36 @@ working but not extended.
 
 ## History
 
+### 2026-12-11: server data kept per browser, and bounded by size
+
+A security review of the pushed branch found two problems that matter once more than one person uses a server:
+- **Pages mixed between people.** Page pictures and pending changes were stored under the page id alone. Every
+  student's main page is `main`, so one student's tutor could be shown another's page, and anyone could overwrite
+  a page's picture. Now each browser gets a random session id in an httpOnly cookie (`intuit_session`, 30 days,
+  `SameSite=Lax`, `Secure` over https). `src/proxy.ts` sets it when the page loads; a route that gets a request
+  without one makes one. Both stores are keyed by session and page, so `view_page` and the changes the tutor sees
+  only ever come from the same browser. It isn't a login: clearing cookies starts a new session.
+- **Memory could be filled.** The change store capped pages at 500 but not their size (2,000 strokes of 20,000
+  points each). Both stores are now `BoundedStore`s, capped by bytes: per entry, per session and in total, plus a
+  total entry count. Past a cap the least recently set entries go, the session's own first. Every route reads its
+  body through `readJson` with a size limit and answers 413 past it, even when the body arrives without a length.
+  A stroke in a change now has at most 5,000 points.
+
+| Store | Per entry | Per session | Total |
+|---|---|---|---|
+| Changes | 2 MB | 8 MB | 64 MB, 20,000 entries |
+| Pictures | 2.6 MB | 32 MB | 128 MB, 5,000 entries |
+
+Request bodies: changes 2 MB, pictures 3 MB, notes 10 MB, tutor and context 16 MB.
+
+Checked: 86 unit tests (new: `bounded-store`, `session`, `read-body`, and session separation in both stores),
+type check, lint, build. Over HTTP on the dev server: the page sets the cookie; a change posted from one cookie
+isn't visible from another; a 3.5 MB picture is refused with 413, with or without a declared length. The
+production server sets the cookie on the pre-rendered page too. The live tutor test (Haiku, `view_page` from
+page B to page A) still passes in the browser.
+
+The tutor's spend cap is still one cap for the whole server, not per session.
+
 ### 2026-12-11: stage 3 finished, node connections tested end to end
 
 **Deferred stage 3 issues fixed** (all but one):
@@ -229,7 +259,10 @@ The "What do you want to learn?" greeting was removed.
 | `src/lib/nodes.ts` | Nodes and the tree: `loopStrokes` (pen strokes inside a lasso), `withNode`, `nodeAt`, `alive`, `path`. `ROOT = "main"` |
 | `src/lib/notes.ts`, `api/notes` | When notes are stale (`notesStale`); the route asks Haiku for `{ title, line, summary }` |
 | `src/lib/tree-context.ts` | What the tutor gets about the tree (`treeText`) and the `read_notes` answer (`readNotes`) |
-| `src/lib/page-pictures.ts`, `api/pictures` | Whole-page pictures: the area a page covers (`pageArea`), the server's store (at most 200), and the `view_page` answer (`viewPage`) |
+| `src/lib/page-pictures.ts`, `api/pictures` | Whole-page pictures: the area a page covers (`pageArea`), the server's per-session store, and the `view_page` answer (`viewPage`) |
+| `src/lib/session.ts`, `src/proxy.ts` | The browser's session id (`intuit_session` cookie): `sessionFrom(req)`, and `json()` to answer with the cookie when it was missing. The proxy sets it on page load |
+| `src/lib/bounded-store.ts` | `BoundedStore`: per-session entries capped by bytes (entry, session, total) and count; used by the change and picture stores |
+| `src/lib/read-body.ts`, `src/lib/limits.ts` | `readJson(req, maxBytes)`: a route's JSON body with a size limit (413 past it); the tutor and notes body limits |
 | `src/lib/spend.ts` | Spend against the cap, shared by the tutor and notes routes; searches add $0.01 |
 | `src/components/breadcrumb.tsx` | The breadcrumb |
 | `src/components/board.tsx` | The canvas: picture selection frame, lasso, node links, tutor notes with sources, snapshots (`rasterize`), the grid, and the zoom button with the breadcrumb beside it. Keyed by page id; starts from the page's saved view. `BoardHandle.toWorld` turns a drop point into page space |
@@ -244,7 +277,7 @@ The "What do you want to learn?" greeting was removed.
 | `src/lib/view.ts` | Zoom maths: `zoomAt`, `clampK`, `zoomLabel` |
 | `src/lib/geometry.ts` | Rotated picture maths: `corners`, `hitImage`, `resizeFromCorner`, `angleTo`, `turn90` |
 | `src/lib/erase.ts` | What the eraser hits (`erasedBy`), text box size (`textSize`) |
-| `src/lib/changes.ts`, `change-store.ts`, `api/changes` | Strokes added or erased since the tutor last looked, per page, posted to the server for free when the page settles |
+| `src/lib/changes.ts`, `change-store.ts`, `api/changes` | Strokes added or erased since the tutor last looked, per session and page, posted to the server for free when the page settles |
 | `src/lib/tutor-request.ts` | Builds the tutor request (`REQUEST_BASE` with the tools and the connected-knowledge instructions, `buildTutorMessages`, `Reply` schema with `sources`). Shared by `/api/tutor` and `/api/context` |
 | `src/lib/tutor-body.ts` | Checks the request body (`bodyProblem`) and keeps the newest turns (`recentTurns`) |
 | `src/lib/context.ts` | `CONTEXT_LIMIT = 40_000`, `fitTurns` (binary search, with an estimate fallback) |

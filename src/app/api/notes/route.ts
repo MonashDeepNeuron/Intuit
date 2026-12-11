@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { MAX_NOTES_BODY } from "@/lib/limits";
+import { readJson } from "@/lib/read-body";
 import { budgetMessage, charge, overBudget } from "@/lib/spend";
 
 // Writes a page's notes in the background: a short text version of the page that the tutor reads on other
@@ -26,7 +28,9 @@ If the page is empty, say so briefly.`;
 
 export async function POST(req: Request) {
   if (overBudget()) return Response.json({ error: budgetMessage() }, { status: 402 });
-  const body = Body.safeParse(await req.json().catch(() => null));
+  const raw = await readJson(req, MAX_NOTES_BODY);
+  if (!raw.ok) return Response.json({ error: raw.error }, { status: raw.status });
+  const body = Body.safeParse(raw.value);
   if (!body.success) return Response.json({ error: "Not a valid notes request." }, { status: 400 });
   const { image, titleOnly, title, parentTitle, history } = body.data;
   const talk = history.map((t) => `${t.role === "user" ? "Student" : "Tutor"}: ${t.content}`).join("\n");

@@ -1,6 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getChange } from "@/lib/change-store";
 import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
+import { MAX_TUTOR_BODY } from "@/lib/limits";
+import { readJson } from "@/lib/read-body";
+import { sessionFrom } from "@/lib/session";
 import { CAP_USD, budgetMessage, charge, overBudget, spent } from "@/lib/spend";
 import { replyFrom } from "@/lib/reply";
 import { viewPage } from "@/lib/page-pictures";
@@ -19,12 +22,15 @@ const client = new Anthropic();
 
 export async function POST(req: Request) {
   if (overBudget()) return Response.json({ error: budgetMessage() }, { status: 402 }); // resets when the server restarts
-  const raw = (await req.json().catch(() => null)) as TutorBody | null;
+  const read = await readJson(req, MAX_TUTOR_BODY);
+  if (!read.ok) return Response.json({ error: read.error }, { status: read.status });
+  const raw = read.value as TutorBody | null;
   const problem = bodyProblem(raw);
   if (problem) return Response.json({ error: problem }, { status: 400 });
   const tutorBody = raw!;
+  const session = sessionFrom(req).id; // no cookie: a fresh id, so no other browser's changes or pictures
   const tree = tutorBody.tree ?? [];
-  const change = getChange(tutorBody.pageId);
+  const change = getChange(session, tutorBody.pageId);
 
   try {
     // The whole conversation of the page, dropping the oldest exchanges until it fits the limit.
@@ -72,7 +78,7 @@ export async function POST(req: Request) {
           }
           if (b.name === VIEW_PAGE) {
             looked.viewed.push(title);
-            return [{ type: "tool_result", tool_use_id: b.id, content: viewPage(tree, id) }];
+            return [{ type: "tool_result", tool_use_id: b.id, content: viewPage(session, tree, id) }];
           }
           return [{ type: "tool_result", tool_use_id: b.id, content: "Unknown tool.", is_error: true }];
         });
