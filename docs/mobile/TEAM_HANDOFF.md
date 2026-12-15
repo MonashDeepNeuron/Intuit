@@ -6,7 +6,14 @@ Work is paused on `feature/mobile-foundation` pending the team meeting. The curr
 
 - The Capacitor bundle shares the React/SVG canvas with the Next.js web app and uses an offline Mock Tutor. PDF assets are bundled locally, and the client UUID fallback supports previews over plain HTTP.
 - The canvas retains pressure samples, undo, erasing, lasso, pinned tutor replies, nested pages and file annotation. Live ink updates by animation frame, and the first Pencil sample is shown in the pointerdown handler. The offline browser suite covers those behaviours.
-- The opt-in [LAN recorder](http://192.168.3.13:5173/?inkDiagnostics=1) captures pointer delivery, capture changes, preview timing, React and frame timing. **Export JSON** and **Select JSON** were verified in Playwright WebKit on the LAN. The recorder stays local and the production bundle excludes it.
+- The opt-in LAN recorder (`?inkDiagnostics=1` on the local dev URL) captures pointer delivery, capture changes, preview timing, React and frame timing. **Export JSON** and **Select JSON** were verified in Playwright WebKit on the LAN. The recorder stays local and the production bundle excludes it.
+
+## Known limitations
+
+- Intermittent Apple Pencil latency on physical iPad remains open, especially when lifting the Pencil and beginning the next stroke. The latest changes still need a device retest and a trace of a stall.
+- Native Xcode builds and Apple Pencil testing in the native WKWebView app remain pending. See the [iOS build guide](IOS_BUILD_GUIDE.md).
+- PencilKit integration has not started.
+- The mobile tutor uses the offline Mock Tutor. Connecting it to a live tutor backend remains pending.
 
 ## Physical iPad status
 
