@@ -2,6 +2,7 @@
 
 // The gestures the canvas and the file window share: wheel and pinch zoom, panning, drawing,
 // highlighting, erasing and typing text. The canvas adds picture editing and the lasso through `claim`.
+import { createClientUuid } from "@/lib/client-uuid";
 import { useEffect, useRef, useState } from "react";
 import { erasedBy } from "@/lib/erase";
 import type { Mark, Pt, Tool } from "@/lib/marks";
@@ -103,7 +104,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     if (!d) return; // already placed or dropped
     draftRef.current = null;
     setDraft(null);
-    if (text.trim()) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
+    if (text.trim()) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
   };
 
   const eraseAt = (p: Pt) => {
@@ -126,6 +127,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     const s = g.current;
     svgRef.current!.setPointerCapture(e.pointerId);
     s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (s.pointers.size > 2) return;
     if (e.pointerType === "pen") device.penSeen = true;
     const p = { ...toWorld(e.clientX, e.clientY), p: e.pointerType === "pen" ? e.pressure : 0.5 };
     const panning = tool === "hand" || e.button === 1 || (e.pointerType === "touch" && device.penSeen);
@@ -206,13 +208,14 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
 
   const onPointerUp = (e: React.PointerEvent) => {
     const s = g.current;
-    s.pointers.delete(e.pointerId);
-    const tap = s.tap && !s.tap.far && e.type === "pointerup" ? s.tap.link : null;
+    if (!s.pointers.delete(e.pointerId)) return;
+    if (s.mode === "pinch" && s.pointers.size === 2) s.pinch = pinchState();
+    const tap = s.tap && !s.tap.far ? s.tap.link : null;
     s.tap = null;
     if (tap && s.mode === "draw") {
       setLive(null); // a tap on a link follows it and leaves no dot
     } else if (s.mode === "draw") {
-      if (s.stroke.length > 1) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
+      if (s.stroke.length > 1) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
       setLive(null);
     } else if (s.mode === "claimed") {
       s.claimed!.up();
@@ -220,6 +223,17 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     }
     if (s.pointers.size === 0) s.mode = null;
     if (tap) onTap?.(tap);
+  };
+
+  const onPointerCancel = (e: React.PointerEvent) => {
+    const s = g.current;
+    if (!s.pointers.delete(e.pointerId)) return;
+    s.claimed?.cancel?.();
+    s.claimed = null;
+    s.stroke = [];
+    s.tap = null;
+    s.mode = null;
+    setLive(null);
   };
 
   const liveMark: Mark | null = live && { id: "live", by: "you", kind: live.kind, pts: live.pts, s: 1 / view.k };
@@ -247,6 +261,6 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     zoomBy,
     liveMark,
     textDraft,
-    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture: onPointerCancel },
   };
 }

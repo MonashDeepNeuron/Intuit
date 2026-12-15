@@ -1,5 +1,6 @@
 // A page of the canvas: its marks, its own undo history, its conversation with the tutor, the student
 // strokes the tutor has already seen, and its files. Stage 3 adds node pages; each keeps all of this separately.
+import { createClientUuid } from "./client-uuid.ts";
 import type { Picture } from "@/lib/import";
 import type { Mark } from "@/lib/marks";
 import type { View } from "@/lib/view";
@@ -27,7 +28,7 @@ export type Page = {
 
 export const UNDO_LIMIT = 50;
 
-export const newPage = (id: string = crypto.randomUUID(), parent: string | null = null): Page => ({
+export const newPage = (id: string = createClientUuid(), parent: string | null = null): Page => ({
   id,
   parent,
   marks: [],
@@ -44,7 +45,7 @@ export const withMarks = (p: Page, marks: Mark[]): Page => ({ ...p, marks, past:
 
 export const undo = (p: Page): Page => (p.past.length ? { ...p, marks: p.past.at(-1)!, past: p.past.slice(0, -1) } : p);
 
-export const newFile = (name: string, pdf: boolean, pictures: Picture[]): FileItem => ({ id: crypto.randomUUID(), name, pdf, pictures, marks: [], past: [] });
+export const newFile = (name: string, pdf: boolean, pictures: Picture[]): FileItem => ({ id: createClientUuid(), name, pdf, pictures, marks: [], past: [] });
 
 export const withFiles = (p: Page, files: FileItem[]): Page => ({ ...p, files: [...p.files, ...files] });
 

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
 
 /* Neumorphism: every surface is the page colour, raised by a light shadow on the top left and a dark
    one on the bottom right, or pressed in with the same shadows inside. Coral for controls and the tutor.

@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, ImagePlus, Loader2, PanelRightClose } from "lucide-react";
+import { FileText, ImagePlus, Loader2, PanelRightClose, Plus } from "lucide-react";
 import { useRef } from "react";
 import type { Mark, Tool } from "@/lib/marks";
 import type { FileItem } from "@/lib/pages";
@@ -9,7 +9,7 @@ import { FileView } from "./file-view";
 // The drag type a Files row carries: the file's id. Dropped on the canvas, the file's pictures are placed.
 export const FILE_DRAG = "application/x-intuit-file";
 // The panel's width, shared with the page so the conversation box can move clear of it.
-export const PANEL_W = "max(22rem, 26vw)";
+export const PANEL_W = "var(--files-panel-width, max(22rem, 26vw))";
 // The slide in and out. The ring, Files button and conversation box move with the same timing.
 export const SLIDE = "duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
@@ -28,6 +28,7 @@ export function FilesPanel({
   onCollapse,
   open,
   onOpen,
+  onPlace,
   onBack,
   tool,
   onCommitFile,
@@ -40,6 +41,7 @@ export function FilesPanel({
   onCollapse: () => void;
   open: FileItem | undefined;
   onOpen: (id: string) => void;
+  onPlace?: (id: string) => void;
   onBack: () => void;
   tool: Tool;
   onCommitFile: (marks: Mark[]) => void;
@@ -94,12 +96,12 @@ export function FilesPanel({
 
           {files.length === 0 ? (
             <p className="px-2 py-4 text-center text-sm leading-relaxed text-graphite-soft text-pretty">
-              No files on this page yet. Add some, paste them, or drop them here. Drop one on the page to place it there.
+              {onPlace ? "No files on this page yet. Add an image or PDF." : "No files on this page yet. Add some, paste them, or drop them here. Drop one on the page to place it there."}
             </p>
           ) : (
             <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 py-1">
               {files.map((f) => (
-                <li key={f.id}>
+                <li key={f.id} className={onPlace ? "flex items-center gap-1" : undefined}>
                   <button
                     type="button"
                     draggable
@@ -108,8 +110,8 @@ export function FilesPanel({
                       e.dataTransfer.effectAllowed = "copy";
                     }}
                     onClick={() => onOpen(f.id)}
-                    title="Open, or drag onto the page to place it"
-                    className="flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2 text-left transition-colors duration-150 hover:bg-graphite/5"
+                    title={onPlace ? "Open file" : "Open, or drag onto the page to place it"}
+                    className="flex min-w-0 w-full cursor-pointer items-center gap-3 rounded-2xl p-2 text-left transition-colors duration-150 hover:bg-graphite/5"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- a data URL made in the browser */}
                     <img src={f.pictures[0].href} alt="" draggable={false} className="h-14 w-11 shrink-0 rounded-md bg-white object-cover object-top shadow-sm" />
@@ -127,6 +129,11 @@ export function FilesPanel({
                       </span>
                     </span>
                   </button>
+                  {onPlace && (
+                    <button type="button" onClick={() => onPlace(f.id)} aria-label={`Place ${f.name} on canvas`} className={iconButton}>
+                      <Plus aria-hidden />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

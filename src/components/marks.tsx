@@ -4,7 +4,6 @@
 import { getStroke } from "perfect-freehand";
 import { memo, useRef, useState } from "react";
 import { textSize } from "@/lib/erase";
-import { hand } from "@/lib/fonts";
 import { centre } from "@/lib/geometry";
 import { type Mark, bounds } from "@/lib/marks";
 import { nodeBox } from "@/lib/nodes";
@@ -65,7 +64,7 @@ export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
   }
   if (m.by === "you" && m.kind === "text") {
     return (
-      <text x={m.pts[0].x} y={m.pts[0].y} dominantBaseline="hanging" fontSize={textSize(m)} style={{ fill: INK }} fontFamily={`${hand.style.fontFamily}, cursive`}>
+      <text x={m.pts[0].x} y={m.pts[0].y} dominantBaseline="hanging" fontSize={textSize(m)} style={{ fill: INK }} fontFamily="var(--font-hand)">
         {m.text}
       </text>
     );
@@ -92,7 +91,7 @@ export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
           dominantBaseline="hanging"
           fontSize={textSize(m)}
           style={{ fill: TUTOR, animationDelay: `${m.delay}ms` }}
-          fontFamily={`${hand.style.fontFamily}, cursive`}
+          fontFamily="var(--font-hand)"
           className="word-in"
         >
           {m.text}

@@ -1,0 +1,44 @@
+:root {
+  --font-atkinson: system-ui;
+  --font-shantell: "Comic Sans MS", cursive;
+}
+
+.mobile-shell {
+  --files-panel-width: clamp(17rem, 36vw, 22rem);
+}
+
+.mobile-shell .study-canvas {
+  top: var(--mobile-viewport-top, 0px);
+  right: env(safe-area-inset-right, 0px);
+  bottom: auto;
+  left: env(safe-area-inset-left, 0px);
+  height: var(--mobile-viewport-height, 100dvh);
+}
+
+.mobile-shell .study-lasso-ask {
+  width: min(22rem, calc(100dvw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+}
+
+.mobile-shell .study-conversation {
+  padding-left: 5.25rem;
+}
+
+.mobile-shell [aria-label="Tools"] {
+  max-height: calc(100% - 10rem);
+}
+
+.mobile-shell[data-keyboard] [aria-label="Tools"] {
+  top: 4.75rem;
+  max-height: calc(100% - 9rem);
+  transform: none;
+}
+
+@media (max-width: 600px) {
+  .mobile-shell {
+    --files-panel-width: min(21rem, calc(100vw - 5rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+
+  .mobile-shell .study-files-open {
+    visibility: hidden;
+  }
+}

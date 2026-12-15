@@ -36,4 +36,26 @@ npm run build
 
 ## Local demo data
 
-Tutor requests send the visible canvas, any lasso close-up, the current stroke changes, and text from the session to Anthropic. Imported material visible on the canvas can appear in the snapshot. The app keeps the latest stroke change in one shared server slot, available through `/api/changes`, so keep the demo local and use sample material.
+Tutor requests send the visible canvas, any lasso close-up, the current stroke changes, and text from the session to Anthropic. Imported material visible on the canvas can appear in the snapshot. The server keeps the latest stroke changes and page pictures per browser session in bounded process memory. The browser cookie scopes demo data. Keep the demo local and use sample material until shared authentication and privacy controls are in place.
+
+## Mobile foundation
+
+The Capacitor frontend shares the web canvas and runs an offline Mock Tutor. On Windows or macOS with Node.js 24:
+
+```sh
+npm ci
+npm run mobile:dev
+```
+
+Open the local address printed by Vite. To build and preview the same static assets that Capacitor packages, run:
+
+```sh
+npm run mobile:build
+npm run mobile:preview
+```
+
+Vite writes the static bundle to `dist-mobile/`. An offline build uses local assets, system fonts and typed tutor input. The Next.js web application continues to use its server routes and environment configuration. The mobile bundle contains no live tutor endpoint or API key.
+
+On a Mac, follow the [iOS build guide](docs/mobile/IOS_BUILD_GUIDE.md) to generate the local iOS project and run the app in Xcode. For future Android testing with Android Studio and SDK 36, build the mobile assets, then run `npx cap add android` on first setup, `npx cap sync android` after changes and `npx cap open android` to open the project. Native project directories are generated locally during this phase.
+
+See [App Store readiness](docs/mobile/APP_STORE_READINESS.md) for the physical iPad test matrix and the prerequisites for connecting a live backend or distributing a beta.

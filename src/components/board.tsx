@@ -16,6 +16,7 @@ const withBox = (m: ImageMark, b: Box, rot: number): ImageMark => ({ ...m, pts: 
 export type Snapshot = {
   image: string;
   focus?: string;
+  focusPoint?: Pt;
   width: number;
   height: number;
   unit: number;
@@ -23,13 +24,13 @@ export type Snapshot = {
   view: { k: number; x: number; y: number };
 };
 export type BoardHandle = {
-  snapshot: (focus?: Pt[] | null) => Promise<Snapshot>;
+  snapshot: (focus?: Pt[] | null, includeImages?: boolean) => Promise<Snapshot>;
   pagePicture: () => Promise<Picture | null>; // everything on the page, wherever it is; null when empty
   visible: () => { x0: number; y0: number; x1: number; y1: number }; // the world area on screen
   toWorld: (clientX: number, clientY: number) => Pt; // a point in the window, such as a drop
 };
 
-const THEME_VARS = ["--color-ink", "--color-tutor", "--color-primary"];
+const THEME_VARS = ["--color-ink", "--color-tutor", "--color-primary", "--font-hand", "--font-shantell"];
 const LASSO = "#d97a1e";
 const SNAPSHOT_MAX = 1024;
 // Lucide's "pencil" icon (ISC licence), filled white so it shows over ink. The hotspot (2, 22) is its tip.
@@ -250,30 +251,33 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(
   const { svgRef, view, size } = canvas;
 
   useImperativeHandle(ref, () => ({
-    async snapshot(focus) {
+    async snapshot(focus, includeImages = true) {
       const svg = svgRef.current!;
       const { width: w, height: h } = svg.getBoundingClientRect();
       const scale = Math.min(1, SNAPSHOT_MAX / Math.max(w, h));
       const v = { ...canvas.viewRef.current };
-      const image = await rasterize(svg.cloneNode(true) as SVGSVGElement, `0 0 ${w} ${h}`, Math.round(w * scale), Math.round(h * scale));
+      const width = Math.max(1, Math.round(w * scale));
+      const height = Math.max(1, Math.round(h * scale));
+      const image = includeImages ? await rasterize(svg.cloneNode(true) as SVGSVGElement, `0 0 ${w} ${h}`, width, height) : "";
+      const b = focus?.length ? bounds(focus) : null;
 
       // Close-up of the lassoed area, rendered straight from world space so it's sharp at any zoom.
       let crop: string | undefined;
-      if (focus?.length) {
-        const b = bounds(focus);
+      if (b && includeImages) {
         const pad = 0.12 * Math.max(b.x1 - b.x0, b.y1 - b.y0);
         const bw = b.x1 - b.x0 + 2 * pad;
         const bh = b.y1 - b.y0 + 2 * pad;
-        const s = CROP_MAX / Math.max(bw, bh);
+        const s = CROP_MAX / Math.max(bw, bh, 1);
         const clone = svg.cloneNode(true) as SVGSVGElement;
         clone.querySelector("[data-world]")!.removeAttribute("transform");
-        crop = await rasterize(clone, `${b.x0 - pad} ${b.y0 - pad} ${bw} ${bh}`, Math.round(bw * s), Math.round(bh * s));
+        crop = await rasterize(clone, `${b.x0 - pad} ${b.y0 - pad} ${bw} ${bh}`, Math.max(1, Math.round(bw * s)), Math.max(1, Math.round(bh * s)));
       }
       return {
         image,
         focus: crop,
-        width: Math.round(w * scale),
-        height: Math.round(h * scale),
+        focusPoint: b ? { x: (avg(b.x0, b.x1) * v.k + v.x) * scale, y: (avg(b.y0, b.y1) * v.k + v.y) * scale } : undefined,
+        width,
+        height,
         unit: 1 / v.k,
         toWorld: (p) => ({ x: (p.x / scale - v.x) / v.k, y: (p.y / scale - v.y) / v.k }),
         view: { k: v.k * scale, x: v.x * scale, y: v.y * scale },
@@ -327,6 +331,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(
     const below = bottom + 12 + 72 < size.h - 120; // clear of the conversation box
     popoverStyle = {
       left: Math.min(Math.max(avg(left, right) - 176, 88), Math.max(16, size.w - 368)), // 88: clear of the tool bar
+      maxWidth: Math.max(0, size.w - 32),
       top: below ? bottom + 12 : Math.max(16, top - 12),
       transform: below || top - 12 < 88 ? undefined : "translateY(-100%)",
     };

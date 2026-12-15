@@ -1,8 +1,15 @@
 // Turns pasted, dropped or chosen files into pictures: one per image, one per PDF page.
+import { createClientUuid } from "./client-uuid.ts";
 import type { Box } from "@/lib/geometry";
 import type { Mark, Pt } from "@/lib/marks";
 
 export type Picture = { href: string; w: number; h: number };
+export type PdfResourceUrls = {
+  cMapUrl: string;
+  iccUrl: string;
+  standardFontDataUrl: string;
+  wasmUrl: string;
+};
 type Area = { x0: number; y0: number; x1: number; y1: number };
 
 // Lays pictures top to bottom at one width, from (x, y), with a gap of a twentieth of the width.
@@ -20,7 +27,7 @@ export function stack(pictures: Picture[], x: number, y: number, w: number): Box
 export function placePictures(pictures: Picture[], at: Pt, area: Area): Mark[] {
   const w = 0.4 * (area.x1 - area.x0);
   return stack(pictures, at.x - w / 2, at.y, w).map((b, i) => ({
-    id: crypto.randomUUID(),
+    id: createClientUuid(),
     by: "you",
     kind: "image",
     pts: [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }],
@@ -57,10 +64,10 @@ async function imagePicture(file: File) {
   }
 }
 
-async function pdfPictures(file: File) {
+async function pdfPictures(file: File, resources?: PdfResourceUrls) {
   const pdfjs = await import("pdfjs-dist"); // loaded on first use: it is large and only needed for PDFs
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...resources });
   try {
     const doc = await task.promise;
     const pages: Picture[] = [];
@@ -82,13 +89,13 @@ async function pdfPictures(file: File) {
 
 // files: what could be read, one entry per file. notes: one plain sentence per file that was skipped or
 // cut short, to show the student.
-export async function readFiles(files: File[]) {
+export async function readFiles(files: File[], pdfResources?: PdfResourceUrls) {
   const read: { name: string; pdf: boolean; pictures: Picture[] }[] = [];
   const notes: string[] = [];
   for (const file of files) {
     try {
       if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-        const { pages, total } = await pdfPictures(file);
+        const { pages, total } = await pdfPictures(file, pdfResources);
         if (pages.length) read.push({ name: file.name, pdf: true, pictures: pages });
         if (total > pages.length) notes.push(`Added the first ${pages.length} of ${total} pages of ${file.name}.`);
       } else if (file.type.startsWith("image/")) {
