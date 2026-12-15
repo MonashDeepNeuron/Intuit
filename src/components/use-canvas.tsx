@@ -3,8 +3,11 @@
 // The gestures the canvas and the file window share: wheel and pinch zoom, panning, drawing,
 // highlighting, erasing and typing text. The canvas adds picture editing and the lasso through `claim`.
 import { createClientUuid } from "@/lib/client-uuid";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { erasedBy } from "@/lib/erase";
+import { getDrawingTrace } from "@/lib/drawing-trace";
+import { HIGHLIGHT_WIDTH, highlightPoints, inkPath } from "@/lib/ink";
+import { penContactAction, pointerSamples } from "@/lib/pointer-input";
 import type { Mark, Pt, Tool } from "@/lib/marks";
 import { type View, clampK, wheelAction, zoomAt } from "@/lib/view";
 import { TextDraft } from "./marks";
@@ -38,7 +41,9 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View>(() => initialView ?? { x: 0, y: 0, k: 1 });
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [live, setLive] = useState<{ pts: Pt[]; kind: "ink" | "highlight" } | null>(null);
+  const previewInk = useRef<SVGPathElement>(null);
+  const previewHighlight = useRef<SVGPolylineElement>(null);
+  const previewFrame = useRef<number | null>(null);
   // A text box being typed, at a world point. Enter places it; Escape or leaving it empty drops it.
   const [draft, setDraft] = useState<{ at: Pt; s: number } | null>(null);
   // The open box and what's typed in it, so a click elsewhere can place it before anything else happens.
@@ -51,11 +56,14 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     marksRef.current = marks;
     leaveRef.current = onLeave;
   });
-  useEffect(() => () => leaveRef.current?.(viewRef.current), []);
+  useEffect(() => () => {
+    if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
+    leaveRef.current?.(viewRef.current);
+  }, []);
   const g = useRef({
     mode: null as null | "draw" | "erase" | "pan" | "pinch" | "claimed",
     claimed: null as Claimed | null,
-    pointers: new Map<number, { x: number; y: number }>(),
+    pointers: new Map<number, { x: number; y: number; pointerType: string }>(),
     stroke: [] as Pt[],
     kind: "ink" as "ink" | "highlight",
     erased: null as Mark[] | null,
@@ -63,6 +71,53 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     // A press that began on a link: where it started (screen), and whether it has moved too far to be a tap.
     tap: null as null | { link: string; x: number; y: number; far: boolean },
   });
+
+  const paintPreview = useCallback((phase: "pointerdown" | "frame", frameTimestamp: number | null) => {
+    const { mode, kind, stroke } = g.current;
+    if (mode !== "draw") return;
+    const scale = 1 / viewRef.current.k;
+    if (kind === "ink") {
+      previewInk.current?.setAttribute("d", inkPath(stroke, scale));
+    } else {
+      previewHighlight.current?.setAttribute("stroke-width", String(HIGHLIGHT_WIDTH * scale));
+      previewHighlight.current?.setAttribute("points", highlightPoints(stroke));
+    }
+    if (process.env.NODE_ENV === "development") {
+      getDrawingTrace()?.("preview", { phase, frameTimestamp, samples: stroke.length, pointerId: g.current.pointers.keys().next().value ?? null });
+    }
+  }, []);
+
+  // Keep input samples in order. Repaint the moving preview at most once per frame.
+  const schedulePreview = useCallback(() => {
+    if (previewFrame.current !== null) return;
+    previewFrame.current = requestAnimationFrame((timestamp) => {
+      previewFrame.current = null;
+      paintPreview("frame", timestamp);
+    });
+  }, [paintPreview]);
+
+  useEffect(() => {
+    if (g.current.mode === "draw") schedulePreview();
+  }, [schedulePreview, view]);
+
+  const clearPreview = () => {
+    if (previewFrame.current !== null) {
+      cancelAnimationFrame(previewFrame.current);
+      previewFrame.current = null;
+    }
+    previewInk.current?.removeAttribute("d");
+    previewHighlight.current?.removeAttribute("points");
+  };
+
+  const cancelGesture = () => {
+    const s = g.current;
+    s.claimed?.cancel?.();
+    s.claimed = null;
+    s.stroke = [];
+    s.tap = null;
+    s.mode = null;
+    clearPreview();
+  };
 
   const toWorld = (sx: number, sy: number, v = viewRef.current): Pt => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -125,8 +180,14 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
 
   const onPointerDown = (e: React.PointerEvent) => {
     const s = g.current;
+    const contact = penContactAction(e.pointerType, s.pointers.values());
+    if (contact === "ignore") return;
+    if (contact === "take-over") {
+      s.pointers.clear();
+      cancelGesture();
+    }
     svgRef.current!.setPointerCapture(e.pointerId);
-    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
     if (s.pointers.size > 2) return;
     if (e.pointerType === "pen") device.penSeen = true;
     const p = { ...toWorld(e.clientX, e.clientY), p: e.pointerType === "pen" ? e.pressure : 0.5 };
@@ -137,7 +198,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
 
     if (s.pointers.size === 2) {
       s.tap = null;
-      setLive(null);
+      clearPreview();
       s.claimed?.cancel?.();
       s.claimed = null;
       s.mode = "pinch";
@@ -169,7 +230,9 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
       s.mode = "draw";
       s.stroke = [p];
       s.kind = tool === "highlighter" ? "highlight" : "ink";
-      setLive({ pts: s.stroke, kind: s.kind });
+      // A fast Pencil stroke can end before its first frame callback. Show the initial ink before queuing moves.
+      if (e.pointerType === "pen" && s.kind === "ink") paintPreview("pointerdown", null);
+      else schedulePreview();
     } else {
       s.mode = null; // a tool this surface doesn't offer
     }
@@ -179,14 +242,13 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     const s = g.current;
     const prev = s.pointers.get(e.pointerId);
     if (!prev) return;
-    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: prev.pointerType });
     if (s.tap && Math.hypot(e.clientX - s.tap.x, e.clientY - s.tap.y) >= TAP_SLOP) s.tap.far = true;
 
-    const sampled = () =>
-      (e.nativeEvent.getCoalescedEvents?.().length ? e.nativeEvent.getCoalescedEvents() : [e.nativeEvent]).map((ev) => ({ ...toWorld(ev.clientX, ev.clientY), p: e.pointerType === "pen" ? ev.pressure : 0.5 }));
+    const sampled = () => pointerSamples(e.nativeEvent, svgRef.current!.getBoundingClientRect(), viewRef.current);
     if (s.mode === "draw") {
       s.stroke.push(...sampled());
-      setLive({ pts: [...s.stroke], kind: s.kind });
+      schedulePreview();
     } else if (s.mode === "claimed") {
       s.claimed!.move(sampled(), e);
     } else if (s.mode === "erase") {
@@ -212,11 +274,10 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     if (s.mode === "pinch" && s.pointers.size === 2) s.pinch = pinchState();
     const tap = s.tap && !s.tap.far ? s.tap.link : null;
     s.tap = null;
-    if (tap && s.mode === "draw") {
-      setLive(null); // a tap on a link follows it and leaves no dot
-    } else if (s.mode === "draw") {
-      if (s.stroke.length > 1) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
-      setLive(null);
+    if (s.mode === "draw") {
+      clearPreview();
+      // A tap on a link follows it and leaves no dot.
+      if (!tap && s.stroke.length > 1) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
     } else if (s.mode === "claimed") {
       s.claimed!.up();
       s.claimed = null;
@@ -228,15 +289,9 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
   const onPointerCancel = (e: React.PointerEvent) => {
     const s = g.current;
     if (!s.pointers.delete(e.pointerId)) return;
-    s.claimed?.cancel?.();
-    s.claimed = null;
-    s.stroke = [];
-    s.tap = null;
-    s.mode = null;
-    setLive(null);
+    cancelGesture();
   };
 
-  const liveMark: Mark | null = live && { id: "live", by: "you", kind: live.kind, pts: live.pts, s: 1 / view.k };
   const textDraft = draft && (
     <TextDraft
       key={`${draft.at.x},${draft.at.y}`}
@@ -251,6 +306,26 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
   );
   const zoomBy = (f: number) => setView((v) => zoomAt(v, clampK(v.k * f), size.w / 2, size.h / 2));
 
+  const traceHandler = (handler: (event: React.PointerEvent) => void, event: React.PointerEvent) => {
+    const trace = getDrawingTrace();
+    if (!trace) return handler(event);
+    const s = g.current;
+    const before = s.mode;
+    const trackedBefore = s.pointers.has(event.pointerId);
+    const samplesBefore = s.stroke.length;
+    const start = performance.now();
+    try {
+      handler(event);
+    } finally {
+      trace("pointer", {
+        event: event.type, pointerId: event.pointerId, pointerType: event.pointerType, eventTimestamp: event.timeStamp,
+        startedAt: start, handlerMs: performance.now() - start, before, after: s.mode,
+        trackedBefore, trackedAfter: s.pointers.has(event.pointerId), samplesBefore, samplesAfter: s.stroke.length,
+        framePending: previewFrame.current !== null,
+      });
+    }
+  };
+
   return {
     svgRef,
     view,
@@ -259,8 +334,14 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     size,
     toWorld,
     zoomBy,
-    liveMark,
+    strokePreview: { ink: previewInk, highlight: previewHighlight },
     textDraft,
-    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture: onPointerCancel },
+    handlers: process.env.NODE_ENV === "development" ? {
+      onPointerDown: (event: React.PointerEvent) => traceHandler(onPointerDown, event),
+      onPointerMove: (event: React.PointerEvent) => traceHandler(onPointerMove, event),
+      onPointerUp: (event: React.PointerEvent) => traceHandler(onPointerUp, event),
+      onPointerCancel: (event: React.PointerEvent) => traceHandler(onPointerCancel, event),
+      onLostPointerCapture: (event: React.PointerEvent) => traceHandler(onPointerCancel, event),
+    } : { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture: onPointerCancel },
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Profiler, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { StudyCanvas } from "@/components/study-canvas";
 import { mockTutor } from "@/lib/mock-tutor";
@@ -44,4 +44,16 @@ function MobileApp() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<MobileApp />);
+const root = createRoot(document.getElementById("root")!);
+if (process.env.NODE_ENV === "development" && new URLSearchParams(location.search).get("inkDiagnostics") === "1") {
+  void import("./drawing-diagnostics").then(({ installDrawingDiagnostics }) => installDrawingDiagnostics());
+  root.render(
+    <Profiler id="canvas" onRender={(_, phase, actualDuration, baseDuration, startTime, commitTime) =>
+      window.__INTUIT_DRAWING_TRACE__?.("react", { phase, actualDuration, baseDuration, startTime, commitTime })
+    }>
+      <MobileApp />
+    </Profiler>,
+  );
+} else {
+  root.render(<MobileApp />);
+}

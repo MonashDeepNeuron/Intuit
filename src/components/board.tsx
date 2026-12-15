@@ -373,7 +373,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(
         <g data-world transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           <MarkLayers
             marks={marks}
-            live={canvas.liveMark}
+            preview={canvas.strokePreview}
             show={(m) => (editing && m.id === selectedId && m.kind === "image" ? withBox(m, editing.box, editing.rot) : m)}
           />
           <NodeLinks marks={marks} k={view.k} linkable={tool !== "eraser" && tool !== "lasso"} />

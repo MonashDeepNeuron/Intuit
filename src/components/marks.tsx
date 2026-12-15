@@ -1,10 +1,10 @@
 "use client";
 
 // Drawing marks as SVG, shared by the canvas and the file window.
-import { getStroke } from "perfect-freehand";
-import { memo, useRef, useState } from "react";
+import { memo, useRef, useState, type RefObject } from "react";
 import { textSize } from "@/lib/erase";
 import { centre } from "@/lib/geometry";
+import { HIGHLIGHT_WIDTH, highlightPoints, inkPath } from "@/lib/ink";
 import { type Mark, bounds } from "@/lib/marks";
 import { nodeBox } from "@/lib/nodes";
 
@@ -17,20 +17,6 @@ export const INK = "var(--color-ink)";
 export const TUTOR = "var(--color-tutor)";
 
 const LAYER: Record<Mark["kind"], number> = { image: 0, highlight: 1, ink: 2, text: 2, line: 2, arrow: 2, box: 2, ellipse: 2, path: 2, note: 2 };
-
-const avg = (a: number, b: number) => (a + b) / 2;
-function outlinePath(points: number[][]) {
-  if (points.length < 4) return "";
-  let [a, b] = points;
-  const c = points[2];
-  let d = `M${a[0]},${a[1]} Q${b[0]},${b[1]} ${avg(b[0], c[0])},${avg(b[1], c[1])} T`;
-  for (let i = 2; i < points.length - 1; i++) {
-    a = points[i];
-    b = points[i + 1];
-    d += `${avg(a[0], b[0])},${avg(a[1], b[1])} `;
-  }
-  return d + "Z";
-}
 
 export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
   if (m.kind === "image") {
@@ -52,11 +38,11 @@ export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
     // A literal colour and opacity, so it looks the same in snapshots and in both themes.
     return (
       <polyline
-        points={m.pts.map((p) => `${p.x},${p.y}`).join(" ")}
+        points={highlightPoints(m.pts)}
         fill="none"
         stroke="#facc15"
         strokeOpacity={0.45}
-        strokeWidth={18 * m.s}
+        strokeWidth={HIGHLIGHT_WIDTH * m.s}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -70,13 +56,7 @@ export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
     );
   }
   if (m.by === "you") {
-    const pressure = m.pts.some((p) => p.p !== undefined && p.p !== 0.5);
-    // perfect-freehand has fixed internal distances, so build the outline in screen pixels and scale it back.
-    const outline = getStroke(
-      m.pts.map((p) => [p.x / m.s, p.y / m.s, p.p ?? 0.5]),
-      { size: 3.4, thinning: 0.55, smoothing: 0.5, streamline: 0.45, simulatePressure: !pressure },
-    );
-    return <path d={outlinePath(outline.map(([x, y]) => [x * m.s, y * m.s]))} style={{ fill: INK }} />;
+    return <path d={inkPath(m.pts, m.s)} style={{ fill: INK }} />;
   }
   const [p0, p1 = p0] = m.pts;
   if (!p0) return null;
@@ -122,8 +102,8 @@ export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
     case "ellipse":
       return (
         <ellipse
-          cx={avg(p0.x, p1.x)}
-          cy={avg(p0.y, p1.y)}
+          cx={(p0.x + p1.x) / 2}
+          cy={(p0.y + p1.y) / 2}
           rx={Math.abs(p1.x - p0.x) / 2}
           ry={Math.abs(p1.y - p0.y) / 2}
           {...ink}
@@ -139,11 +119,16 @@ export const MarkView = memo(function MarkView({ m }: { m: Mark }) {
 
 // Pictures at the back, then highlights, then writing, so a highlight never covers the ink. The stroke
 // being drawn sits in its own layer too, so a highlight in progress is already under the writing.
-export function MarkLayers({ marks, live, show = (m) => m }: { marks: Mark[]; live: Mark | null; show?: (m: Mark) => Mark }) {
+export type StrokePreviewRefs = { ink: RefObject<SVGPathElement | null>; highlight: RefObject<SVGPolylineElement | null> };
+
+export function MarkLayers({ marks, preview, show = (m) => m }: { marks: Mark[]; preview: StrokePreviewRefs; show?: (m: Mark) => Mark }) {
   return [0, 1, 2].map((layer) => (
     <g key={layer}>
       {marks.filter((m) => LAYER[m.kind] === layer).map((m) => <MarkView key={m.id} m={show(m)} />)}
-      {live && LAYER[live.kind] === layer && <MarkView m={live} />}
+      {layer === LAYER.highlight && (
+        <polyline ref={preview.highlight} aria-hidden pointerEvents="none" fill="none" stroke="#facc15" strokeOpacity={0.45} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+      {layer === LAYER.ink && <path ref={preview.ink} aria-hidden pointerEvents="none" style={{ fill: INK }} />}
     </g>
   ));
 }

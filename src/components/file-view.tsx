@@ -99,7 +99,7 @@ export function FileView({
                 style={{ filter: "drop-shadow(0 1px 3px rgb(0 0 0 / 0.18))" }}
               />
             ))}
-            <MarkLayers marks={file.marks} live={canvas.liveMark} />
+            <MarkLayers marks={file.marks} preview={canvas.strokePreview} />
           </g>
         </svg>
         {canvas.textDraft}
