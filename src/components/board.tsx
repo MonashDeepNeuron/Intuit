@@ -1,20 +1,17 @@
 "use client";
 
-import { getStroke } from "perfect-freehand";
-import { Minus, Plus, X } from "lucide-react";
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { hand } from "@/lib/fonts";
+import { RotateCw, Trash2, X } from "lucide-react";
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { type Box, angleTo, centre, corners, hitImage, resizeFromCorner, turn90 } from "@/lib/geometry";
+import { type ImageMark, type Mark, type Pt, type Source, type Tool, bounds } from "@/lib/marks";
+import { nodeAt } from "@/lib/nodes";
+import { type Picture, pageArea } from "@/lib/page-pictures";
+import { type View, zoomLabel } from "@/lib/view";
+import { LINK_PAD, MarkLayers, NodeLinks, TUTOR } from "./marks";
+import { type Claim, useCanvas } from "./use-canvas";
 
-export type Pt = { x: number; y: number; p?: number };
-// "note" is the tutor's spoken reply, pinned at pts[0] to the writing it is about.
-export type TutorKind = "text" | "line" | "arrow" | "box" | "ellipse" | "path" | "note";
-// s = world units per screen pixel when the mark was made, so marks keep their on-screen size at any zoom.
-export type Mark =
-  | { id: string; by: "you"; kind: "ink"; pts: Pt[]; s: number }
-  // An imported picture or PDF page; pts are its top-left and bottom-right corners.
-  | { id: string; by: "you"; kind: "image"; pts: Pt[]; href: string; s: number }
-  | { id: string; by: "tutor"; kind: TutorKind; pts: Pt[]; text: string; delay: number; s: number };
-export type Tool = "pen" | "eraser" | "lasso" | "hand";
+const boxOf = (m: ImageMark): Box => bounds(m.pts);
+const withBox = (m: ImageMark, b: Box, rot: number): ImageMark => ({ ...m, pts: [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }], rot });
 // view: image pixels = world * k + (x, y).
 export type Snapshot = {
   image: string;
@@ -27,42 +24,39 @@ export type Snapshot = {
 };
 export type BoardHandle = {
   snapshot: (focus?: Pt[] | null) => Promise<Snapshot>;
+  pagePicture: () => Promise<Picture | null>; // everything on the page, wherever it is; null when empty
   visible: () => { x0: number; y0: number; x1: number; y1: number }; // the world area on screen
+  toWorld: (clientX: number, clientY: number) => Pt; // a point in the window, such as a drop
 };
 
-// Literal colours, not CSS vars: snapshots are rendered without the stylesheet.
-const GRAPHITE = "#1f2a24";
-const TUTOR = "#2e3bd1";
+const THEME_VARS = ["--color-ink", "--color-tutor", "--color-primary"];
 const LASSO = "#d97a1e";
 const SNAPSHOT_MAX = 1024;
 // Lucide's "pencil" icon (ISC licence), filled white so it shows over ink. The hotspot (2, 22) is its tip.
 const PENCIL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="${GRAPHITE}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="white" stroke="#111113" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
 )}") 2 22, crosshair`;
 const CROP_MAX = 640;
+// A press that moves less than this many screen pixels is a click, not a drag: no undo step.
+const DRAG_SLOP = 3;
+export const CURSOR: Record<Tool, string> = {
+  select: "default",
+  pen: PENCIL_CURSOR,
+  highlighter: "crosshair",
+  text: "text",
+  eraser: "cell",
+  lasso: "crosshair",
+  hand: "grab",
+};
 
 const avg = (a: number, b: number) => (a + b) / 2;
-function outlinePath(points: number[][]) {
-  if (points.length < 4) return "";
-  let [a, b] = points;
-  const c = points[2];
-  let d = `M${a[0]},${a[1]} Q${b[0]},${b[1]} ${avg(b[0], c[0])},${avg(b[1], c[1])} T`;
-  for (let i = 2; i < points.length - 1; i++) {
-    a = points[i];
-    b = points[i + 1];
-    d += `${avg(a[0], b[0])},${avg(a[1], b[1])} `;
-  }
-  return d + "Z";
-}
 const loopPath = (pts: Pt[]) => `M${pts.map((p) => `${p.x},${p.y}`).join(" L")} Z`;
-const bounds = (pts: Pt[]) => {
-  const xs = pts.map((p) => p.x);
-  const ys = pts.map((p) => p.y);
-  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-};
 
 async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: number) {
   clone.querySelector("[data-grid]")?.remove();
+  clone.querySelectorAll("[data-ui]").forEach((el) => el.remove()); // selection handles and link shades are not part of the page
+  const root = getComputedStyle(document.documentElement);
+  clone.setAttribute("style", THEME_VARS.map((v) => `${v}: ${root.getPropertyValue(v)}`).join("; "));
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   clone.setAttribute("viewBox", viewBox);
   clone.setAttribute("width", String(w));
@@ -76,7 +70,7 @@ async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: nu
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = root.getPropertyValue("--color-paper");
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
     return canvas.toDataURL("image/jpeg", 0.82).split(",")[1];
@@ -85,93 +79,63 @@ async function rasterize(clone: SVGSVGElement, viewBox: string, w: number, h: nu
   }
 }
 
-const MarkView = memo(function MarkView({ m }: { m: Mark }) {
-  if (m.kind === "image") {
-    const b = bounds(m.pts);
-    return <image href={m.href} x={b.x0} y={b.y0} width={b.x1 - b.x0} height={b.y1 - b.y0} preserveAspectRatio="none" />;
-  }
-  if (m.by === "you") {
-    const pressure = m.pts.some((p) => p.p !== undefined && p.p !== 0.5);
-    // perfect-freehand has fixed internal distances, so build the outline in screen pixels and scale it back.
-    const outline = getStroke(
-      m.pts.map((p) => [p.x / m.s, p.y / m.s, p.p ?? 0.5]),
-      { size: 3.4, thinning: 0.55, smoothing: 0.5, streamline: 0.45, simulatePressure: !pressure },
-    );
-    return <path d={outlinePath(outline.map(([x, y]) => [x * m.s, y * m.s]))} fill={GRAPHITE} />;
-  }
-  const [p0, p1 = p0] = m.pts;
-  if (!p0) return null;
-  const ink = { stroke: TUTOR, strokeWidth: 2.6 * m.s, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" } as const;
-  const anim = { className: "ink-in", pathLength: 1, style: { animationDelay: `${m.delay}ms` } };
-  switch (m.kind) {
-    case "text":
-      return (
-        <text
-          x={p0.x}
-          y={p0.y}
-          dominantBaseline="hanging"
-          fontSize={24 * m.s}
-          fill={TUTOR}
-          fontFamily={`${hand.style.fontFamily}, cursive`}
-          className="word-in"
-          style={{ animationDelay: `${m.delay}ms` }}
-        >
-          {m.text}
-        </text>
-      );
-    case "line":
-    case "arrow":
-      return (
-        <path
-          d={`M${p0.x},${p0.y} L${p1.x},${p1.y}`}
-          markerEnd={m.kind === "arrow" ? "url(#arrowhead)" : undefined}
-          {...ink}
-          {...anim}
-        />
-      );
-    case "box":
-      return (
-        <rect
-          x={Math.min(p0.x, p1.x)}
-          y={Math.min(p0.y, p1.y)}
-          width={Math.abs(p1.x - p0.x)}
-          height={Math.abs(p1.y - p0.y)}
-          rx={8 * m.s}
-          {...ink}
-          {...anim}
-        />
-      );
-    case "ellipse":
-      return (
-        <ellipse
-          cx={avg(p0.x, p1.x)}
-          cy={avg(p0.y, p1.y)}
-          rx={Math.abs(p1.x - p0.x) / 2}
-          ry={Math.abs(p1.y - p0.y) / 2}
-          {...ink}
-          {...anim}
-        />
-      );
-    case "path":
-      return <polyline points={m.pts.map((p) => `${p.x},${p.y}`).join(" ")} {...ink} {...anim} />;
-    case "note":
-      return null; // drawn as HTML over the page, so it stays readable at any zoom and is left out of snapshots
-  }
-});
+// The faint graph paper behind the page. Re-scales by fives: minor lines stay 20-100px apart on screen.
+export function Grid({ view }: { view: { x: number; y: number; k: number } }) {
+  const level = 5 ** Math.floor(Math.log(view.k) / Math.log(5));
+  const minor = 20 / level;
+  const t = `translate(${view.x} ${view.y}) scale(${view.k})`;
+  const id = useId(); // the canvas and the file window each have a grid
+  return (
+    <g data-grid>
+      <defs>
+        <pattern id={`${id}-minor`} width={minor} height={minor} patternUnits="userSpaceOnUse" patternTransform={t}>
+          <path d={`M${minor} 0H0V${minor}`} fill="none" style={{ stroke: "var(--color-grid)" }} strokeWidth={1 / view.k} />
+        </pattern>
+        <pattern id={`${id}-major`} width={minor * 5} height={minor * 5} patternUnits="userSpaceOnUse" patternTransform={t}>
+          <path d={`M${minor * 5} 0H0V${minor * 5}`} fill="none" style={{ stroke: "var(--color-grid-major)" }} strokeWidth={1.2 / view.k} />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${id}-minor)`} />
+      <rect width="100%" height="100%" fill={`url(#${id}-major)`} />
+    </g>
+  );
+}
 
-type View = { x: number; y: number; k: number };
-// Zoom to k while the screen point (sx, sy) stays put.
-const zoomAt = (v: View, k: number, sx: number, sy: number): View => ({
-  k,
-  x: sx - ((sx - v.x) * k) / v.k,
-  y: sy - ((sy - v.y) * k) / v.k,
-});
-const ZOOM_STEP = 1.25;
-const zoomButton =
-  "grid size-8 cursor-pointer place-items-center rounded-full transition-colors duration-150 hover:bg-graphite/5 [&_svg]:size-4";
-// A million-fold range. Past this, browser SVG precision (float32) starts to wobble.
-const clampK = (k: number) => Math.min(1e3, Math.max(1e-3, k));
-const zoomLabel = (k: number) => (k >= 0.1 ? `${Math.round(k * 100).toLocaleString()}%` : `${(k * 100).toPrecision(2)}%`);
+// The web pages a reply drew on, as links.
+export function SourceLinks({ sources }: { sources?: Source[] }) {
+  if (!sources?.length) return null;
+  return (
+    <span className="mt-1.5 flex flex-col gap-0.5 text-sm">
+      <span className="text-graphite-soft">Sources</span>
+      {sources.map((s) => (
+        <a
+          key={s.url}
+          href={s.url}
+          target="_blank"
+          rel="noreferrer"
+          className="block text-graphite underline decoration-primary/60 underline-offset-2 [overflow-wrap:anywhere] hover:text-primary"
+        >
+          {s.title || s.url}
+        </a>
+      ))}
+    </span>
+  );
+}
+
+// The zoom percentage; a tap goes back to 100%.
+export function ZoomButton({ k, onReset, className = "" }: { k: number; onReset: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onReset}
+      aria-label={`Zoom ${zoomLabel(k)}. Reset to 100%`}
+      title="Reset zoom to 100%"
+      className={`h-11 min-w-16 cursor-pointer rounded-full px-4 text-sm font-bold text-graphite-soft tabular-nums transition-colors duration-150 hover:text-primary ${className}`}
+    >
+      {zoomLabel(k)}
+    </button>
+  );
+}
 
 type Props = {
   marks: Mark[];
@@ -180,40 +144,117 @@ type Props = {
   lasso: Pt[] | null;
   onLasso: (pts: Pt[] | null) => void;
   popover?: React.ReactNode;
+  paused?: boolean; // a file window is open over the page: no picture selection or its keys
+  initialView?: View | null; // where this page was left
+  onLeave?: (view: View) => void;
+  onOpenNode?: (id: string) => void;
+  crumbs?: React.ReactNode; // shown after the zoom percentage
 };
 
-export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool, onCommit, lasso, onLasso, popover }, ref) {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const [live, setLive] = useState<Pt[] | null>(null);
+export const Board = forwardRef<BoardHandle, Props>(function Board(
+  { marks, tool, onCommit, lasso, onLasso, popover, paused, initialView, onLeave, onOpenNode, crumbs },
+  ref,
+) {
+  // The picture selected with Select, and its box and rotation while a drag is changing them.
+  const [selectedId, setSelected] = useState<string | null>(null);
+  const [selectTool, setSelectTool] = useState(tool);
+  if (tool !== selectTool) {
+    setSelectTool(tool);
+    setSelected(null); // switching tools lets go of the picture
+  }
+  const [editing, setEditing] = useState<{ box: Box; rot: number } | null>(null);
+  const editRef = useRef<{ box: Box; rot: number } | null>(null); // the latest edit, for the pointer-up that commits it
+  const selected = tool === "select" && !paused ? marks.find((m): m is ImageMark => m.id === selectedId && m.kind === "image") : undefined;
   const [liveLasso, setLiveLasso] = useState<Pt[] | null>(null);
-  const g = useRef({
-    mode: null as null | "draw" | "erase" | "lasso" | "pan" | "pinch",
-    pointers: new Map<number, { x: number; y: number }>(),
-    penSeen: false,
-    stroke: [] as Pt[],
-    erased: null as Mark[] | null,
-    pinch: { dist: 0, cx: 0, cy: 0 },
-  });
-  const viewRef = useRef(view);
   const marksRef = useRef(marks);
   useEffect(() => {
-    viewRef.current = view;
     marksRef.current = marks;
   });
 
-  const toWorld = (sx: number, sy: number, v = viewRef.current): Pt => {
-    const r = svgRef.current!.getBoundingClientRect();
-    return { x: (sx - r.left - v.x) / v.k, y: (sy - r.top - v.y) / v.k };
+  const edit = (next: { box: Box; rot: number } | null) => {
+    editRef.current = next;
+    setEditing(next);
   };
+  const editPicture = (id: string, box: Box, rot: number) =>
+    onCommit(marksRef.current.map((m) => (m.id === id && m.kind === "image" ? withBox(m, box, rot) : m)));
+  const deletePicture = (id: string) => {
+    onCommit(marksRef.current.filter((m) => m.id !== id));
+    setSelected(null);
+  };
+
+  // Select edits pictures; the lasso circles a part. Everything else is the shared canvas.
+  const claim: Claim = (e, p, panning) => {
+    if (tool === "select" && e.button === 0) {
+      const handle = (e.target as Element).closest("[data-handle]")?.getAttribute("data-handle");
+      const hit = handle && selected ? selected : [...marksRef.current].reverse().find((m): m is ImageMark => m.kind === "image" && hitImage(boxOf(m), m.rot ?? 0, p));
+      if (!hit) {
+        setSelected(null);
+        return "pan";
+      }
+      setSelected(hit.id);
+      const box = boxOf(hit);
+      const rot = hit.rot ?? 0;
+      const from = { x: e.clientX, y: e.clientY };
+      let dragging = false;
+      return {
+        move(pts, ev) {
+          const q = pts.at(-1)!;
+          if (!dragging && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_SLOP) return;
+          dragging = true;
+          if (handle === "rotate") edit({ box, rot: Math.round(angleTo(centre(box), q)) });
+          else if (handle) edit({ box: resizeFromCorner(box, rot, Number(handle) as 0 | 1 | 2 | 3, q), rot });
+          else {
+            const dx = q.x - p.x;
+            const dy = q.y - p.y;
+            edit({ box: { x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy }, rot });
+          }
+        },
+        up() {
+          const done = editRef.current;
+          if (done) editPicture(hit.id, done.box, done.rot); // one undo step per drag
+          edit(null);
+        },
+        cancel: () => edit(null),
+      };
+    }
+    if (tool === "lasso" && e.button === 0 && !panning) {
+      const stroke = [p];
+      setLiveLasso(stroke);
+      return {
+        move(pts) {
+          stroke.push(...pts);
+          setLiveLasso([...stroke]);
+        },
+        up() {
+          const b = bounds(stroke);
+          const big = Math.max(b.x1 - b.x0, b.y1 - b.y0) * canvas.viewRef.current.k > 24;
+          onLasso(big ? stroke : null);
+          setLiveLasso(null);
+        },
+        cancel: () => setLiveLasso(null),
+      };
+    }
+    return null;
+  };
+
+  const canvas = useCanvas({
+    tool,
+    marks,
+    onCommit,
+    claim,
+    initialView,
+    onLeave,
+    linkAt: (p) => nodeAt(marksRef.current, p, LINK_PAD / canvas.viewRef.current.k),
+    onTap: onOpenNode,
+  });
+  const { svgRef, view, size } = canvas;
 
   useImperativeHandle(ref, () => ({
     async snapshot(focus) {
       const svg = svgRef.current!;
       const { width: w, height: h } = svg.getBoundingClientRect();
       const scale = Math.min(1, SNAPSHOT_MAX / Math.max(w, h));
-      const v = { ...viewRef.current };
+      const v = { ...canvas.viewRef.current };
       const image = await rasterize(svg.cloneNode(true) as SVGSVGElement, `0 0 ${w} ${h}`, Math.round(w * scale), Math.round(h * scale));
 
       // Close-up of the lassoed area, rendered straight from world space so it's sharp at any zoom.
@@ -238,137 +279,44 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
         view: { k: v.k * scale, x: v.x * scale, y: v.y * scale },
       };
     },
+    // The whole page, rendered from world space (like the close-up), at most SNAPSHOT_MAX px on its long side.
+    async pagePicture() {
+      const b = pageArea(marksRef.current);
+      if (!b) return null;
+      const pad = 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0) + 24 / canvas.viewRef.current.k;
+      const bw = b.x1 - b.x0 + 2 * pad;
+      const bh = b.y1 - b.y0 + 2 * pad;
+      const s = Math.min(SNAPSHOT_MAX / Math.max(bw, bh), 2 * canvas.viewRef.current.k); // no more than twice screen size
+      const clone = svgRef.current!.cloneNode(true) as SVGSVGElement;
+      clone.querySelector("[data-world]")!.removeAttribute("transform");
+      const width = Math.max(1, Math.round(bw * s));
+      const height = Math.max(1, Math.round(bh * s));
+      return { image: await rasterize(clone, `${b.x0 - pad} ${b.y0 - pad} ${bw} ${bh}`, width, height), width, height };
+    },
     visible() {
       const { width: w, height: h } = svgRef.current!.getBoundingClientRect();
-      const v = viewRef.current;
+      const v = canvas.viewRef.current;
       return { x0: -v.x / v.k, y0: -v.y / v.k, x1: (w - v.x) / v.k, y1: (h - v.y) / v.k };
     },
+    toWorld: (x, y) => canvas.toWorld(x, y),
   }));
 
+  // Delete or Backspace removes the selected picture; Escape lets go of it.
   useEffect(() => {
-    const svg = svgRef.current!;
-    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
-    ro.observe(svg);
-    // Wheel needs a non-passive listener: pinch on a trackpad arrives as ctrl+wheel.
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const r = svg.getBoundingClientRect();
-      setView((v) => {
-        if (!e.ctrlKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
-        return zoomAt(v, clampK(v.k * Math.exp(-e.deltaY * 0.01)), e.clientX - r.left, e.clientY - r.top);
-      });
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest("input, textarea")) return;
+      if (e.key === "Delete" || (e.key === "Backspace" && !target.closest("button"))) {
+        e.preventDefault();
+        deletePicture(selected.id);
+      } else if (e.key === "Escape") setSelected(null);
     };
-    svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      ro.disconnect();
-      svg.removeEventListener("wheel", onWheel);
-    };
-  }, []);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }); // re-subscribes each render, so it always sees the current selection
 
-  const eraseAt = (p: Pt) => {
-    const s = g.current;
-    const radius = 14 / viewRef.current.k;
-    const current = s.erased ?? marksRef.current;
-    const hit = (m: Mark) => {
-      if (m.kind !== "image") return m.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < radius);
-      const b = bounds(m.pts); // an image is erased anywhere inside it, not only at its corners
-      return p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
-    };
-    const kept = current.filter((m) => !hit(m));
-    if (kept.length !== current.length) {
-      s.erased = kept;
-      onCommit(kept);
-    }
-  };
-
-  const pinchState = () => {
-    const [a, b] = [...g.current.pointers.values()];
-    return { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: avg(a.x, b.x), cy: avg(a.y, b.y) };
-  };
-
-  const onPointerDown = (e: React.PointerEvent) => {
-    const s = g.current;
-    svgRef.current!.setPointerCapture(e.pointerId);
-    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (e.pointerType === "pen") s.penSeen = true;
-    const p = { ...toWorld(e.clientX, e.clientY), p: e.pointerType === "pen" ? e.pressure : 0.5 };
-
-    if (s.pointers.size === 2) {
-      setLive(null);
-      setLiveLasso(null);
-      s.mode = "pinch";
-      s.pinch = pinchState();
-    } else if (tool === "hand" || e.button === 1 || (e.pointerType === "touch" && s.penSeen)) {
-      s.mode = "pan";
-    } else if (tool === "eraser" || e.button === 5) {
-      s.mode = "erase";
-      s.erased = null;
-      eraseAt(p);
-    } else if (tool === "lasso") {
-      s.mode = "lasso";
-      s.stroke = [p];
-      setLiveLasso(s.stroke);
-    } else {
-      s.mode = "draw";
-      s.stroke = [p];
-      setLive(s.stroke);
-    }
-  };
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    const s = g.current;
-    const prev = s.pointers.get(e.pointerId);
-    if (!prev) return;
-    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    if (s.mode === "draw" || s.mode === "lasso") {
-      const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
-      for (const ev of events) {
-        s.stroke.push({ ...toWorld(ev.clientX, ev.clientY), p: e.pointerType === "pen" ? ev.pressure : 0.5 });
-      }
-      (s.mode === "draw" ? setLive : setLiveLasso)([...s.stroke]);
-    } else if (s.mode === "erase") {
-      eraseAt(toWorld(e.clientX, e.clientY));
-    } else if (s.mode === "pan") {
-      setView((v) => ({ ...v, x: v.x + e.clientX - prev.x, y: v.y + e.clientY - prev.y }));
-    } else if (s.mode === "pinch" && s.pointers.size === 2) {
-      const next = pinchState();
-      const r = svgRef.current!.getBoundingClientRect();
-      setView((v) => {
-        const k = clampK((v.k * next.dist) / s.pinch.dist);
-        const wx = (s.pinch.cx - r.left - v.x) / v.k;
-        const wy = (s.pinch.cy - r.top - v.y) / v.k;
-        return { k, x: next.cx - r.left - wx * k, y: next.cy - r.top - wy * k };
-      });
-      s.pinch = next;
-    }
-  };
-
-  const onPointerUp = (e: React.PointerEvent) => {
-    const s = g.current;
-    s.pointers.delete(e.pointerId);
-    if (s.mode === "draw") {
-      if (s.stroke.length > 1) {
-        onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "ink", pts: s.stroke, s: 1 / viewRef.current.k }]);
-      }
-      setLive(null);
-    } else if (s.mode === "lasso") {
-      const b = bounds(s.stroke);
-      const big = Math.max(b.x1 - b.x0, b.y1 - b.y0) * viewRef.current.k > 24;
-      onLasso(big ? s.stroke : null);
-      setLiveLasso(null);
-    }
-    if (s.pointers.size === 0) s.mode = null;
-  };
-
-  const zoomBy = (f: number) => setView((v) => zoomAt(v, clampK(v.k * f), size.w / 2, size.h / 2));
-
-  // Grid re-scales by fives like graph paper: minor lines stay 20-100px apart on screen.
-  const level = 5 ** Math.floor(Math.log(view.k) / Math.log(5));
-  const minor = 20 / level;
-  const gridTransform = `translate(${view.x} ${view.y}) scale(${view.k})`;
-
-  // Pin the popover beside the lasso, above it when the dock would cover it.
+  // Pin the popover beside the lasso, above it when the conversation box would cover it.
   let popoverStyle: React.CSSProperties | undefined;
   if (lasso && popover) {
     const b = bounds(lasso);
@@ -376,9 +324,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
     const right = b.x1 * view.k + view.x;
     const top = b.y0 * view.k + view.y;
     const bottom = b.y1 * view.k + view.y;
-    const below = bottom + 12 + 72 < size.h - 190;
+    const below = bottom + 12 + 72 < size.h - 120; // clear of the conversation box
     popoverStyle = {
-      left: Math.min(Math.max(avg(left, right) - 176, 16), Math.max(16, size.w - 368)),
+      left: Math.min(Math.max(avg(left, right) - 176, 88), Math.max(16, size.w - 368)), // 88: clear of the tool bar
       top: below ? bottom + 12 : Math.max(16, top - 12),
       transform: below || top - 12 < 88 ? undefined : "translateY(-100%)",
     };
@@ -386,39 +334,44 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
 
   const lassoLoop = liveLasso ?? lasso;
 
+  // The selection frame in screen pixels: corners, the rotate knob above the top edge, and the lowest
+  // point, under which the turn and delete buttons sit.
+  let frame: { pts: Pt[]; topMid: Pt; knob: Pt; below: Pt } | null = null;
+  if (selected) {
+    const box = editing?.box ?? boxOf(selected);
+    const rot = editing?.rot ?? selected.rot ?? 0;
+    const pts = corners(box, rot).map((p) => ({ x: p.x * view.k + view.x, y: p.y * view.k + view.y }));
+    const topMid = { x: avg(pts[0].x, pts[1].x), y: avg(pts[0].y, pts[1].y) };
+    const up = { x: Math.sin((rot * Math.PI) / 180), y: -Math.cos((rot * Math.PI) / 180) };
+    const knob = { x: topMid.x + up.x * 32, y: topMid.y + up.y * 32 };
+    const xs = pts.map((p) => p.x);
+    // Below everything, the knob included: turned upside down, the knob points down.
+    frame = { pts, topMid, knob, below: { x: avg(Math.min(...xs), Math.max(...xs)), y: Math.max(knob.y + 8, ...pts.map((p) => p.y)) } };
+  }
+
   return (
     <>
       <svg
         ref={svgRef}
         className="absolute inset-0 h-full w-full touch-none select-none"
-        style={{ cursor: tool === "pen" ? PENCIL_CURSOR : tool === "hand" ? "grab" : tool === "eraser" ? "cell" : "crosshair" }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        style={{ cursor: CURSOR[tool] }}
+        {...canvas.handlers}
         role="img"
         aria-label="Shared page. Draw with a pen, mouse or finger; drag with two fingers to move around."
       >
         <defs>
-          <pattern id="grid-minor" width={minor} height={minor} patternUnits="userSpaceOnUse" patternTransform={gridTransform}>
-            <path d={`M${minor} 0H0V${minor}`} fill="none" stroke="rgb(84 130 94 / 0.13)" strokeWidth={1 / view.k} />
-          </pattern>
-          <pattern id="grid-major" width={minor * 5} height={minor * 5} patternUnits="userSpaceOnUse" patternTransform={gridTransform}>
-            <path d={`M${minor * 5} 0H0V${minor * 5}`} fill="none" stroke="rgb(84 130 94 / 0.3)" strokeWidth={1.2 / view.k} />
-          </pattern>
           <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M1 1L9 5L1 9" fill="none" stroke={TUTOR} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M1 1L9 5L1 9" fill="none" style={{ stroke: TUTOR }} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
           </marker>
         </defs>
-        <g data-grid>
-          <rect width="100%" height="100%" fill="url(#grid-minor)" />
-          <rect width="100%" height="100%" fill="url(#grid-major)" />
-        </g>
+        <Grid view={view} />
         <g data-world transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          {marks.map((m) => (
-            <MarkView key={m.id} m={m} />
-          ))}
-          {live && <MarkView m={{ id: "live", by: "you", kind: "ink", pts: live, s: 1 / view.k }} />}
+          <MarkLayers
+            marks={marks}
+            live={canvas.liveMark}
+            show={(m) => (editing && m.id === selectedId && m.kind === "image" ? withBox(m, editing.box, editing.rot) : m)}
+          />
+          <NodeLinks marks={marks} k={view.k} linkable={tool !== "eraser" && tool !== "lasso"} />
           {lassoLoop && lassoLoop.length > 1 && (
             <path
               d={loopPath(lassoLoop)}
@@ -432,7 +385,56 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
             />
           )}
         </g>
+        {frame && (
+          <g data-ui>
+            <polygon points={frame.pts.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" className="stroke-primary" strokeWidth={1.5} />
+            <line x1={frame.topMid.x} y1={frame.topMid.y} x2={frame.knob.x} y2={frame.knob.y} className="stroke-primary" strokeWidth={1.5} />
+            <circle data-handle="rotate" cx={frame.knob.x} cy={frame.knob.y} r={8} className="fill-paper stroke-primary" strokeWidth={2} style={{ cursor: "grab" }}>
+              <title>Drag to rotate</title>
+            </circle>
+            {frame.pts.map((p, i) => (
+              <rect
+                key={i}
+                data-handle={i}
+                x={p.x - 6}
+                y={p.y - 6}
+                width={12}
+                height={12}
+                rx={3}
+                className="fill-paper stroke-primary"
+                strokeWidth={2}
+                style={{ cursor: i % 2 ? "nesw-resize" : "nwse-resize" }}
+              />
+            ))}
+          </g>
+        )}
       </svg>
+
+      {frame && selected && !editing && (
+        <div
+          className="neu absolute z-10 flex -translate-x-1/2 gap-1 rounded-full p-1 text-graphite"
+          style={{ left: frame.below.x, top: frame.below.y + 16 }}
+        >
+          <button
+            type="button"
+            onClick={() => editPicture(selected.id, boxOf(selected), turn90(selected.rot ?? 0))}
+            aria-label="Turn the picture 90 degrees"
+            title="Turn 90°"
+            className="grid size-11 cursor-pointer place-items-center rounded-full transition-colors duration-150 hover:text-primary [&_svg]:size-5"
+          >
+            <RotateCw />
+          </button>
+          <button
+            type="button"
+            onClick={() => deletePicture(selected.id)}
+            aria-label="Delete the picture"
+            title="Delete (Delete key)"
+            className="grid size-11 cursor-pointer place-items-center rounded-full transition-colors duration-150 hover:text-alert [&_svg]:size-5"
+          >
+            <Trash2 />
+          </button>
+        </div>
+      )}
 
       {marks.map((m) => {
         if (m.kind !== "note") return null;
@@ -444,9 +446,12 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
             <span className="absolute size-2.5 -translate-1/2 rounded-full bg-tutor" />
             <div
               role="note"
-              className={`pointer-events-auto absolute top-0 flex w-max max-w-72 -translate-y-1/2 items-start gap-1 rounded-2xl bg-paper-hi/95 py-2 pl-4 pr-1 text-base leading-snug text-tutor text-pretty shadow-float ${right ? "left-3" : "right-3"}`}
+              className={`neu pointer-events-auto absolute top-0 flex w-max max-w-72 -translate-y-1/2 items-start gap-1 rounded-2xl py-2 pl-4 pr-1 text-base leading-snug text-tutor text-pretty ${right ? "left-3" : "right-3"}`}
             >
-              <p className="py-1">{m.text}</p>
+              <p className="min-w-0 py-1">
+                {m.text}
+                <SourceLinks sources={m.by === "tutor" ? m.sources : undefined} />
+              </p>
               <button
                 type="button"
                 onClick={() => onCommit(marks.filter((x) => x.id !== m.id))}
@@ -466,22 +471,11 @@ export const Board = forwardRef<BoardHandle, Props>(function Board({ marks, tool
         </div>
       )}
 
-      <div className="absolute left-4 top-[max(3.25rem,calc(env(safe-area-inset-top)+2.25rem))] flex items-center text-graphite-soft">
-        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Zoom out" title="Zoom out" className={zoomButton}>
-          <Minus />
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomBy(1 / view.k)}
-          aria-label={`Zoom ${zoomLabel(view.k)}. Reset to 100%`}
-          title="Reset zoom"
-          className="h-8 min-w-14 cursor-pointer rounded-full px-2 text-xs font-bold tabular-nums transition-colors duration-150 hover:bg-graphite/5"
-        >
-          {zoomLabel(view.k)}
-        </button>
-        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} aria-label="Zoom in" title="Zoom in" className={zoomButton}>
-          <Plus />
-        </button>
+      {canvas.textDraft}
+
+      <div className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex items-center gap-2">
+        <ZoomButton k={view.k} onReset={() => canvas.zoomBy(1 / view.k)} className="neu" />
+        {crumbs}
       </div>
     </>
   );

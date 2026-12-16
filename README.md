@@ -17,7 +17,7 @@ To enable Claude tutoring, create `.env.local` in the repository root and set `A
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | Required for Claude requests | Server-side API key. |
-| `TUTOR_MODEL` | `claude-opus-5-5` | Claude model ID. |
+| `TUTOR_MODEL` | `claude-haiku-5-5` | Claude model ID. |
 | `TUTOR_BUDGET_USD` | `2` | Estimated spend threshold for new tutor requests in the current server process. Set it to `0` to disable model calls. |
 
 Voice uses the browser’s speech recognition and synthesis. Use Chrome or Safari for voice input. Microphone access requires localhost or HTTPS.

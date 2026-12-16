@@ -1,4 +1,4 @@
-import type { Mark } from "@/components/board";
+import type { Mark } from "@/lib/marks";
 
 type Stroke = { id: string; pts: [number, number][] };
 // Student strokes added or erased since the tutor last looked, in world coordinates.

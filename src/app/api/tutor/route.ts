@@ -1,105 +1,105 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { z } from "zod";
 import { getChange } from "@/lib/change-store";
-import { changeForModel } from "@/lib/changes";
-import { TEACHING_FLOW } from "@/lib/teaching";
+import { CONTEXT_LIMIT, fitTurns } from "@/lib/context";
+import { MAX_TUTOR_BODY } from "@/lib/limits";
+import { readJson } from "@/lib/read-body";
+import { sessionFrom } from "@/lib/session";
+import { CAP_USD, budgetMessage, charge, overBudget, spent } from "@/lib/spend";
+import { replyFrom } from "@/lib/reply";
+import { viewPage } from "@/lib/page-pictures";
+import { readNotes } from "@/lib/tree-context";
+import { MODEL, READ_NOTES, REQUEST_BASE, VIEW_PAGE, type TutorBody, type TutorReply, bodyProblem, buildTutorMessages, recentTurns } from "@/lib/tutor-request";
 
-const MODEL = process.env.TUTOR_MODEL ?? "claude-opus-5-5";
-// USD per million tokens [input, output]; thinking tokens bill as output.
-const PRICES: Record<string, [number, number]> = {
-  "claude-opus-5-5": [4, 20],
-  "claude-sonnet-5-5": [2, 10],
-  "claude-haiku-5-5": [0.1, 0.5],
-};
-const CAP_USD = Number(process.env.TUTOR_BUDGET_USD ?? 2);
-let spentUsd = 0; // per server process, resets on restart
+export type { TutorReply } from "@/lib/tutor-request";
+// What the answer looked up: pages of the tree whose notes it read, pages it looked at, and web searches.
+export type Looked = { pages: string[]; viewed: string[]; searches: number };
 
-const Reply = z.object({
-  say: z.string(),
-  about: z.object({ x: z.number(), y: z.number() }).nullable(),
-  draw: z.array(
-    z.object({
-      kind: z.enum(["text", "line", "arrow", "box", "ellipse", "path"]),
-      points: z.array(z.object({ x: z.number(), y: z.number() })),
-      text: z.string(),
-    }),
-  ),
-});
-export type TutorReply = z.infer<typeof Reply>;
+// Reading notes and searching take a few rounds at most; this stops a runaway loop.
+const MAX_ROUNDS = 6;
 
 const client = new Anthropic();
 
-export async function POST(req: Request) {
-  if (spentUsd >= CAP_USD) {
-    return Response.json(
-      { error: `The $${CAP_USD.toFixed(2)} demo budget is used up. Restart the server or raise TUTOR_BUDGET_USD.` },
-      { status: 402 },
-    );
-  }
-  const { said, image, focus, width, height, view, history } = (await req.json()) as {
-    said: string;
-    image: string;
-    focus?: string;
-    width: number;
-    height: number;
-    view: { k: number; x: number; y: number };
-    history: Anthropic.MessageParam[];
-  };
-  if (![view?.k, view?.x, view?.y].every(Number.isFinite)) {
-    return Response.json({ error: "Missing page view." }, { status: 400 });
-  }
-  const change = getChange();
-  if (image.length + (focus?.length ?? 0) > 3_000_000) {
-    return Response.json({ error: "The page snapshot is too large." }, { status: 413 });
-  }
 
-  const content: Anthropic.ContentBlockParam[] = [
-    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-  ];
-  if (focus) {
-    content.push(
-      { type: "text", text: "Close-up of the area the student circled:" },
-      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: focus } },
-    );
-  }
-  if (change) {
-    content.push({
-      type: "text",
-      text: `What the student added or erased since you last looked, in the first image's pixel coordinates (box is [x0, y0, x1, y1]; pts trace each new stroke). Use it to see what is new; the image shows how it looks:
-${JSON.stringify(changeForModel(change, view))}`,
-    });
-  }
-  content.push({
-    type: "text",
-    text: [
-      `The first image is the page as the student sees it, ${width}×${height}px. Your ink is blue, theirs is dark grey.`,
-      focus &&
-        "They circled part of the page with an orange dashed loop, and their question is about what's inside it. Answer about that part only, and put your marks right beside the loop, using the first image's coordinates.",
-      `Student said: ${said || `(nothing; they want you to look at the ${focus ? "circled part" : "page"})`}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  });
+export async function POST(req: Request) {
+  if (overBudget()) return Response.json({ error: budgetMessage() }, { status: 402 }); // resets when the server restarts
+  const read = await readJson(req, MAX_TUTOR_BODY);
+  if (!read.ok) return Response.json({ error: read.error }, { status: read.status });
+  const raw = read.value as TutorBody | null;
+  const problem = bodyProblem(raw);
+  if (problem) return Response.json({ error: problem }, { status: 400 });
+  const tutorBody = raw!;
+  const session = sessionFrom(req).id; // no cookie: a fresh id, so no other browser's changes or pictures
+  const tree = tutorBody.tree ?? [];
+  const change = getChange(session, tutorBody.pageId);
 
   try {
-    const res = await client.messages.parse({
-      model: MODEL,
-      max_tokens: 3000,
-      system: TEACHING_FLOW,
-      output_config: { effort: "low", format: zodOutputFormat(Reply) },
-      messages: [...history, { role: "user", content }],
+    // The whole conversation of the page, dropping the oldest exchanges until it fits the limit.
+    const fit = await fitTurns(recentTurns(tutorBody.history), async (history) => {
+      const r = await client.messages.countTokens({ ...REQUEST_BASE, messages: buildTutorMessages({ ...tutorBody, history }, change) });
+      return r.input_tokens;
     });
-
-    const [pin, pout] = PRICES[MODEL] ?? PRICES["claude-opus-5-5"];
-    const turnUsd = (res.usage.input_tokens * pin + res.usage.output_tokens * pout) / 1e6;
-    spentUsd += turnUsd;
-    const spend = { turnUsd, spentUsd, capUsd: CAP_USD, model: MODEL };
-
-    if (res.stop_reason === "refusal" || !res.parsed_output) {
-      return Response.json({ say: "Sorry, I couldn't work that one out. Could you say it another way?", draw: [], spend });
+    if (!fit) {
+      return Response.json(
+        { error: `This question is over the ${CONTEXT_LIMIT.toLocaleString()}-token limit even without the earlier conversation. Clear some of the page and try again.` },
+        { status: 413 },
+      );
     }
-    return Response.json({ ...res.parsed_output, spend });
+
+    let messages = buildTutorMessages({ ...tutorBody, history: fit.turns }, change);
+    const looked: Looked = { pages: [], viewed: [], searches: 0 };
+    const found = new Set<string>(); // URLs that came back from a search: the only sources kept
+    let turnUsd = 0;
+    let reply: TutorReply | null = null;
+    let refused = false;
+    let capped = false;
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      // Stop between rounds once the cap is reached. Searches are capped by the API across all rounds of
+      // one answer (max_uses counts the whole turn), so MAX_SEARCHES holds without counting here.
+      if (round > 0 && overBudget()) {
+        capped = true;
+        break;
+      }
+      // create, not parse: parse fails on any text block that isn't JSON, which a tool round can leave.
+      const res = await client.messages.create({ ...REQUEST_BASE, max_tokens: 3000, messages });
+      const searches = res.usage.server_tool_use?.web_search_requests ?? 0;
+      looked.searches += searches;
+      turnUsd += charge(MODEL, res.usage, searches);
+      for (const b of res.content) {
+        if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) found.add(r.url);
+      }
+      if (res.stop_reason === "tool_use") {
+        const results: Anthropic.ToolResultBlockParam[] = res.content.flatMap((b): Anthropic.ToolResultBlockParam[] => {
+          if (b.type !== "tool_use") return [];
+          const id = String((b.input as { page_id?: unknown }).page_id ?? "");
+          const title = tree.find((n) => n.id === id)?.title ?? id;
+          if (b.name === READ_NOTES) {
+            looked.pages.push(title);
+            return [{ type: "tool_result", tool_use_id: b.id, content: readNotes(tree, id) }];
+          }
+          if (b.name === VIEW_PAGE) {
+            looked.viewed.push(title);
+            return [{ type: "tool_result", tool_use_id: b.id, content: viewPage(session, tree, id) }];
+          }
+          return [{ type: "tool_result", tool_use_id: b.id, content: "Unknown tool.", is_error: true }];
+        });
+        messages = [...messages, { role: "assistant", content: res.content }, { role: "user", content: results }];
+        continue;
+      }
+      if (res.stop_reason === "pause_turn") {
+        messages = [...messages, { role: "assistant", content: res.content }]; // a long search: carry on
+        continue;
+      }
+      refused = res.stop_reason === "refusal";
+      reply = replyFrom(res.content);
+      break;
+    }
+    const spend = { turnUsd, spentUsd: spent(), capUsd: CAP_USD, model: MODEL, looked };
+
+    if (capped) return Response.json({ error: budgetMessage(), spend }, { status: 402 });
+    if (refused || !reply) {
+      return Response.json({ say: "Sorry, I couldn't work that one out. Could you say it another way?", draw: [], sources: [], spend });
+    }
+    return Response.json({ ...reply, sources: reply.sources.filter((s) => found.has(s.url)), spend });
   } catch (e) {
     if (e instanceof Anthropic.APIConnectionError) {
       return Response.json({ error: "Can't reach Claude. Check the internet connection and try again." }, { status: 503 });

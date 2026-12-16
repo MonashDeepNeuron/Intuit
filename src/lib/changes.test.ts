@@ -1,7 +1,7 @@
 // Run: node --test src/lib/changes.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Mark } from "../components/board.tsx";
+import type { Mark } from "./marks.ts";
 import { changeForModel, diffStrokes, studentMarks } from "./changes.ts";
 
 const ink = (id: string, x: number): Mark => ({ id, by: "you", kind: "ink", pts: [{ x, y: 0 }], s: 1 });
@@ -28,4 +28,10 @@ test("model view maps to page pixels and drops points closer than 6px", () => {
     added: [{ box: [10, 20, 22, 20], pts: [[10, 20], [20, 20], [22, 20]] }],
     erased: [],
   });
+});
+
+test("the student's highlights and typed text count as new", () => {
+  const hl: Mark = { id: "h", by: "you", kind: "highlight", pts: [{ x: 1, y: 0 }], s: 1 };
+  const words: Mark = { id: "w", by: "you", kind: "text", pts: [{ x: 2, y: 0 }], text: "a", s: 1 };
+  assert.deepEqual(diffStrokes(new Map(), [hl, words])?.added.map((s) => s.id), ["h", "w"]);
 });
