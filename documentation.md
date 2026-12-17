@@ -37,17 +37,27 @@ sent through DevTools), the causes were in `use-canvas.tsx`:
   page zoomed a little each time. Now the Pencil wins: a touch that arrives while it's down is ignored, and a Pencil
   landing on a resting hand takes over. The rule is `penContactAction` in `src/lib/pointer-input.ts`, taken as is
   from `feature/mobile-foundation` so the two branches share the file.
-- **A Pencil tap was dropped.** A stroke needed two samples, so the dot of an i vanished. A Pencil tap now leaves
-  a dot; a mouse click still leaves nothing.
+- **A Pencil tap was dropped.** A stroke needed two samples, so the dot of an i vanished. A Pencil tap with the
+  pen now leaves a dot, which the eraser, undo and lasso treat like any stroke; a mouse click, or a tap with the
+  highlighter, still leaves nothing.
+- **Nothing saved over plain http.** Safari only has `crypto.randomUUID` on https or localhost, so on an iPad
+  opening the Mac's network address every stroke threw on lift. Ids made in the browser now come from
+  `createClientUuid()` (`src/lib/client-uuid.ts`, taken as is from `feature/mobile-foundation`), which falls back to
+  `crypto.getRandomValues`. The server keeps `crypto.randomUUID`.
+- **`next dev` over the network.** Next blocks its dev scripts for any hostname but localhost unless it is listed
+  in `allowedDevOrigins`, so an iPad on `http://<Mac's address>:3001` gets a page that never starts. Use a
+  production build (`next build && next start`) for iPad testing, or add the address there.
 - **Cancels.** `pointercancel` and a lost pointer capture are handled apart from `pointerup`: ink already drawn
   stays, other gestures (a lasso, a picture drag, a pinch) are dropped, and a pointer that already ended is
   ignored, so a stale one can't turn every later stroke into a pinch.
 - **Pinch zoomed the wrong way** when finger moves came faster than React drew (normal on an iPad): the update
   read the pinch start after later moves had replaced it. It now reads it when the move arrives.
 
-Checked: 90 unit tests (the 4 from `pointer-input.test.ts` included), tsc and lint clean, and in Chrome a resting
+Checked: 94 unit tests (`pointer-input.test.ts` and `client-uuid.test.ts` included), tsc and lint clean, and in
+Chrome, on a production build opened over the network address (not a secure context, like the iPad), a resting
 palm, a palm mid-stroke, a Pencil tap, a cancel halfway and a cancelled pinch all draw as expected (10/10), with
-finger drawing, two-finger zoom and one-finger pan after the Pencil unchanged (5/5). Not yet checked on a real
+finger drawing, two-finger zoom and one-finger pan after the Pencil unchanged (5/5), and a dot erases, undoes and
+lassoes (6/6). Not yet checked on a real
 iPad. `feature/mobile-foundation` also draws the live stroke once per animation frame instead of re-rendering
 React on every move (their latency work); that isn't in this change.
 

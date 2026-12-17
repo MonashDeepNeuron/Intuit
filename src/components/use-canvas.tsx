@@ -3,6 +3,7 @@
 // The gestures the canvas and the file window share: wheel and pinch zoom, panning, drawing,
 // highlighting, erasing and typing text. The canvas adds picture editing and the lasso through `claim`.
 import { useEffect, useRef, useState } from "react";
+import { createClientUuid } from "@/lib/client-uuid";
 import { erasedBy } from "@/lib/erase";
 import type { Mark, Pt, Tool } from "@/lib/marks";
 import { penContactAction } from "@/lib/pointer-input";
@@ -115,7 +116,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     if (!d) return; // already placed or dropped
     draftRef.current = null;
     setDraft(null);
-    if (text.trim()) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
+    if (text.trim()) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
   };
 
   const eraseAt = (p: Pt) => {
@@ -236,8 +237,8 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     if (tap && s.mode === "draw") {
       setLive(null); // a tap on a link follows it and leaves no dot
     } else if (s.mode === "draw") {
-      // A Pencil tap is a dot (the dot of an i); a mouse click that doesn't move leaves nothing.
-      if (s.stroke.length > 1 || e.pointerType === "pen") onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
+      // A Pencil tap with the pen is a dot (the dot of an i); a mouse click that doesn't move leaves nothing.
+      if (s.stroke.length > 1 || (e.pointerType === "pen" && s.kind === "ink")) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
       setLive(null);
     } else if (s.mode === "claimed") {
       s.claimed!.up();
