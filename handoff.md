@@ -52,6 +52,9 @@ picture and described the triangle (legs 3 and 4, a question mark on the long si
   `Input.dispatchMouseEvent` for strokes, `Emulation.setEmulatedMedia` for dark mode, `form.requestSubmit()` to
   submit. The Hand tool's label is "Move around".
 - `tutor.mjs` makes real API calls (about $0.16 a run).
+- Pencil and palm checks: `Input.dispatchMouseEvent` takes `pointerType: "pen"`, and `Input.dispatchTouchEvent`
+  gives touches (`pencil.mjs`, `pencil2.mjs` in the scratchpad). React's `setView(updater)` can run after later
+  moves: read gesture state into a local before the updater, never inside it.
 
 ## Deferred small issues
 
