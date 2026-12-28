@@ -1,5 +1,6 @@
 "use client";
 
+import { createClientUuid } from "@/lib/client-uuid";
 import { ArrowUp, AudioLines, Files, Loader2, Mic, SquarePlus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Board, type BoardHandle, SourceLinks } from "@/components/board";
@@ -179,7 +180,7 @@ export default function Home() {
   const nodeIds = lasso ? loopStrokes(page.marks, lasso) : [];
   function makeNode() {
     if (!nodeIds.length) return;
-    const id = crypto.randomUUID();
+    const id = createClientUuid();
     const parent = currentRef.current;
     // The node's title is its handwriting, read from a close-up of the loop.
     const closeup = board.current!.snapshot(lasso);
@@ -340,7 +341,7 @@ export default function Home() {
       updatePage(id, (p) => ({ ...p, seen: looked }));
       void syncChange(id); // the tutor has seen them: clears the change, keeping strokes drawn while it was thinking
       const drawn: Mark[] = data.draw.map((d, i) => ({
-        id: crypto.randomUUID(),
+        id: createClientUuid(),
         by: "tutor",
         kind: d.kind,
         pts: d.points.map(snap.toWorld),
@@ -350,7 +351,7 @@ export default function Home() {
       }));
       if (data.about) {
         const at = snap.toWorld(data.about);
-        drawn.push({ id: crypto.randomUUID(), by: "tutor", kind: "note", pts: [at], text: data.say, delay: 0, s: snap.unit, sources: data.sources });
+        drawn.push({ id: createClientUuid(), by: "tutor", kind: "note", pts: [at], text: data.say, delay: 0, s: snap.unit, sources: data.sources });
       }
       if (drawn.length) updatePage(id, (p) => withMarks(p, [...p.marks, ...drawn])); // no empty undo step when the tutor only talks
       updatePage(id, (p) => ({

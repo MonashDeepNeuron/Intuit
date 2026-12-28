@@ -1,4 +1,5 @@
 // Turns pasted, dropped or chosen files into pictures: one per image, one per PDF page.
+import { createClientUuid } from "./client-uuid.ts";
 import type { Box } from "@/lib/geometry";
 import type { Mark, Pt } from "@/lib/marks";
 
@@ -20,7 +21,7 @@ export function stack(pictures: Picture[], x: number, y: number, w: number): Box
 export function placePictures(pictures: Picture[], at: Pt, area: Area): Mark[] {
   const w = 0.4 * (area.x1 - area.x0);
   return stack(pictures, at.x - w / 2, at.y, w).map((b, i) => ({
-    id: crypto.randomUUID(),
+    id: createClientUuid(),
     by: "you",
     kind: "image",
     pts: [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }],

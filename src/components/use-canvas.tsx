@@ -3,8 +3,10 @@
 // The gestures the canvas and the file window share: wheel and pinch zoom, panning, drawing,
 // highlighting, erasing and typing text. The canvas adds picture editing and the lasso through `claim`.
 import { useEffect, useRef, useState } from "react";
+import { createClientUuid } from "@/lib/client-uuid";
 import { erasedBy } from "@/lib/erase";
 import type { Mark, Pt, Tool } from "@/lib/marks";
+import { penContactAction } from "@/lib/pointer-input";
 import { type View, clampK, wheelAction, zoomAt } from "@/lib/view";
 import { TextDraft } from "./marks";
 
@@ -54,7 +56,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
   const g = useRef({
     mode: null as null | "draw" | "erase" | "pan" | "pinch" | "claimed",
     claimed: null as Claimed | null,
-    pointers: new Map<number, { x: number; y: number }>(),
+    pointers: new Map<number, { x: number; y: number; pointerType: string }>(),
     stroke: [] as Pt[],
     kind: "ink" as "ink" | "highlight",
     erased: null as Mark[] | null,
@@ -62,6 +64,17 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     // A press that began on a link: where it started (screen), and whether it has moved too far to be a tap.
     tap: null as null | { link: string; x: number; y: number; far: boolean },
   });
+
+  // Drop whatever the pointers were doing, without committing it.
+  const cancelGesture = () => {
+    const s = g.current;
+    s.claimed?.cancel?.();
+    s.claimed = null;
+    s.stroke = [];
+    s.tap = null;
+    s.mode = null;
+    setLive(null);
+  };
 
   const toWorld = (sx: number, sy: number, v = viewRef.current): Pt => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -103,7 +116,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     if (!d) return; // already placed or dropped
     draftRef.current = null;
     setDraft(null);
-    if (text.trim()) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
+    if (text.trim()) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: "text", pts: [d.at], text: text.trim(), s: d.s }]);
   };
 
   const eraseAt = (p: Pt) => {
@@ -124,8 +137,18 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
 
   const onPointerDown = (e: React.PointerEvent) => {
     const s = g.current;
+    // Palm rejection: a hand resting on an iPad is a touch. While the Pencil is down, a touch is ignored;
+    // when the Pencil lands on a resting hand, it takes over. Otherwise the two would make a pinch and the
+    // stroke would be lost.
+    const contact = penContactAction(e.pointerType, s.pointers.values());
+    if (contact === "ignore") return;
+    if (contact === "take-over") {
+      s.pointers.clear();
+      cancelGesture();
+    }
     svgRef.current!.setPointerCapture(e.pointerId);
-    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
+    if (s.pointers.size > 2) return; // a third finger doesn't change the pinch
     if (e.pointerType === "pen") device.penSeen = true;
     const p = { ...toWorld(e.clientX, e.clientY), p: e.pointerType === "pen" ? e.pressure : 0.5 };
     const panning = tool === "hand" || e.button === 1 || (e.pointerType === "touch" && device.penSeen);
@@ -177,7 +200,7 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     const s = g.current;
     const prev = s.pointers.get(e.pointerId);
     if (!prev) return;
-    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: prev.pointerType });
     if (s.tap && Math.hypot(e.clientX - s.tap.x, e.clientY - s.tap.y) >= TAP_SLOP) s.tap.far = true;
 
     const sampled = () =>
@@ -193,11 +216,12 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
       setView((v) => ({ ...v, x: v.x + e.clientX - prev.x, y: v.y + e.clientY - prev.y }));
     } else if (s.mode === "pinch" && s.pointers.size === 2) {
       const next = pinchState();
+      const last = s.pinch; // read now: React may run the update after later moves have replaced s.pinch
       const r = svgRef.current!.getBoundingClientRect();
       setView((v) => {
-        const k = clampK((v.k * next.dist) / s.pinch.dist);
-        const wx = (s.pinch.cx - r.left - v.x) / v.k;
-        const wy = (s.pinch.cy - r.top - v.y) / v.k;
+        const k = clampK((v.k * next.dist) / last.dist);
+        const wx = (last.cx - r.left - v.x) / v.k;
+        const wy = (last.cy - r.top - v.y) / v.k;
         return { k, x: next.cx - r.left - wx * k, y: next.cy - r.top - wy * k };
       });
       s.pinch = next;
@@ -206,13 +230,15 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
 
   const onPointerUp = (e: React.PointerEvent) => {
     const s = g.current;
-    s.pointers.delete(e.pointerId);
+    if (!s.pointers.delete(e.pointerId)) return; // ignored, or already ended
+    if (s.mode === "pinch" && s.pointers.size === 2) s.pinch = pinchState();
     const tap = s.tap && !s.tap.far && e.type === "pointerup" ? s.tap.link : null;
     s.tap = null;
     if (tap && s.mode === "draw") {
       setLive(null); // a tap on a link follows it and leaves no dot
     } else if (s.mode === "draw") {
-      if (s.stroke.length > 1) onCommit([...marksRef.current, { id: crypto.randomUUID(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
+      // A Pencil tap with the pen is a dot (the dot of an i); a mouse click that doesn't move leaves nothing.
+      if (s.stroke.length > 1 || (e.pointerType === "pen" && s.kind === "ink")) onCommit([...marksRef.current, { id: createClientUuid(), by: "you", kind: s.kind, pts: s.stroke, s: 1 / viewRef.current.k }]);
       setLive(null);
     } else if (s.mode === "claimed") {
       s.claimed!.up();
@@ -220,6 +246,15 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     }
     if (s.pointers.size === 0) s.mode = null;
     if (tap) onTap?.(tap);
+  };
+
+  // The browser took the pointer away (a system gesture, or the capture was lost). Ink already on the page
+  // stays, as if the pen had lifted there; anything else is dropped. A pointer that already ended is ignored.
+  const onPointerCancel = (e: React.PointerEvent) => {
+    const s = g.current;
+    if (s.mode === "draw" && s.pointers.size === 1) return onPointerUp(e);
+    if (!s.pointers.delete(e.pointerId)) return;
+    cancelGesture();
   };
 
   const liveMark: Mark | null = live && { id: "live", by: "you", kind: live.kind, pts: live.pts, s: 1 / view.k };
@@ -247,6 +282,6 @@ export function useCanvas({ tool, marks, onCommit, claim, initialView, onLeave, 
     zoomBy,
     liveMark,
     textDraft,
-    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture: onPointerCancel },
   };
 }
